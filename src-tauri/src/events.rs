@@ -181,6 +181,11 @@ impl Progress {
         self.emit(payload);
     }
 
+    /// Total network traffic accumulated by the whole run.
+    pub fn bytes_done(&self) -> u64 {
+        self.lock().bytes_done
+    }
+
     pub fn finish(&self) {
         let payload = {
             let mut shared = self.lock();

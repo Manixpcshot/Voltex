@@ -30,7 +30,7 @@ pub fn system_info() -> SystemInfo {
     SystemInfo {
         total_memory_mb: (system.total_memory() / 1_048_576).max(1024),
         available_memory_mb: system.available_memory() / 1_048_576,
-        cpu_count: System::physical_core_count().unwrap_or_else(|| {
+        cpu_count: system.physical_core_count().unwrap_or_else(|| {
             std::thread::available_parallelism()
                 .map(|value| value.get())
                 .unwrap_or(1)
