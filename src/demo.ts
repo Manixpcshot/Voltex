@@ -341,6 +341,22 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
           mods: ["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
           status: "ready",
         },
+        {
+          id: "voltex-fabric-1.20.1",
+          baseVersion: "1.20.1",
+          loader: "fabric",
+          loaderLabel: "Fabric",
+          mods: ["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
+          status: "ready",
+        },
+        {
+          id: "voltex-forge-1.8.9",
+          baseVersion: "1.8.9",
+          loader: "forge",
+          loaderLabel: "Forge",
+          mods: ["Forge", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
+          status: "ready",
+        },
       ] as unknown as T;
     case "stop_game":
       return undefined as unknown as T;
