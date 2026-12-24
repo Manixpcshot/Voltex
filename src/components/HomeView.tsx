@@ -1,9 +1,11 @@
 import type { ProgressEvent, Settings, SystemInfo, VersionDetail, JavaInstallation } from "../api";
-import type { InstalledVersion, VersionsResponse } from "../api";
+import type { AccountStore, InstalledVersion, VersionPlaytime, VersionsResponse } from "../api";
 import { formatBytes, formatDate } from "../format";
 import { useI18n } from "../language";
 import { IconCoffee, IconFolder, IconMemory } from "./Icons";
-import { Logo } from "./Logo";
+import heroBackground from "../assets/hero-bg.jpg";
+import { AccountPicker } from "./AccountPicker";
+import { formatPlaytime, PlayTimer } from "./PlayTimer";
 import { ProgressCard } from "./ProgressCard";
 
 interface HomeViewProps {
@@ -23,6 +25,12 @@ interface HomeViewProps {
   gameRunning: boolean;
   onCancel: () => void;
   onOpenFolder: () => void;
+  onStop: () => void;
+  gameStartedAt: number | null;
+  playtime: VersionPlaytime | undefined;
+  accounts: AccountStore | null;
+  onActivateAccount: (id: string) => void;
+  onOpenAccounts: () => void;
 }
 
 export function HomeView({
@@ -41,6 +49,12 @@ export function HomeView({
   gameRunning,
   onCancel,
   onOpenFolder,
+  onStop,
+  gameStartedAt,
+  playtime,
+  accounts,
+  onActivateAccount,
+  onOpenAccounts,
 }: HomeViewProps) {
   const { t, language } = useI18n();
 
@@ -52,72 +66,85 @@ export function HomeView({
   const installedOptions = installed.filter((entry) => entry.hasClient);
   const selectValue = isInstalled ? selectedVersion : "";
 
-  const buttonLabel = installing
-    ? t("home.installing")
-    : gameRunning
-      ? t("home.running")
-      : isInstalled
-        ? t("home.play")
-        : t("home.install");
-
   return (
     <>
-      <section className="hero">
-        <div className="hero__grain" />
+      <section className="hero hero--photo">
+        <img className="hero__bg" src={heroBackground} alt="" aria-hidden="true" />
+        <div className="hero__shade" />
         <div className="hero__content">
-          <span className="eyebrow">{t("home.greeting")}</span>
-          <h2 className="hero__title">{t("home.headline")}</h2>
-          <p className="hero__subtitle">{t("home.subtitle")}</p>
-
-          <div className="hero__actions">
-            <button
-              type="button"
-              className={`play-button${installing ? " play-button--busy" : ""}`}
-              onClick={isInstalled ? onPlay : onInstall}
-              disabled={installing || gameRunning || !selectedVersion}
-            >
-              <span className="play-button__label">
-                {buttonLabel}
-                <span className="play-button__sub">
-                  {installing && progress ? `${progress.overall.toFixed(0)}%` : selectedVersion}
-                </span>
-              </span>
-            </button>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 210 }}>
-              <span className="field__label">{t("home.selectVersion")}</span>
-              <select
-                className="select"
-                value={selectValue}
-                onChange={(event) => onSelectVersion(event.target.value)}
-                disabled={installing || installedOptions.length === 0}
-              >
-                {installedOptions.length === 0 ? (
-                  <option value="">{t("home.noInstalled")}</option>
-                ) : (
-                  <>
-                    {!isInstalled ? <option value="">{t("home.pickInstalled")}</option> : null}
-                    {installedOptions.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.id}
-                      </option>
-                    ))}
-                  </>
-                )}
-              </select>
-              <span className="field__hint">
-                {detail ? `${t("versions.releaseDate")}: ${formatDate(detail.releaseTime, language)}` : "—"}
-              </span>
-            </div>
+          <div className="hero__chips">
+            <span className="chip">Voltex</span>
+            {java ? <span className="chip">Java {java.major}</span> : null}
+            {detail ? <span className="chip">{t("versions.javaRequired", { major: detail.javaMajor })}</span> : null}
           </div>
-
-          <p className="hero__hint">{t("home.launchHint")}</p>
-        </div>
-
-        <div className="hero__mark">
-          <Logo size={188} id="hero" />
+          <h2 className="hero__title hero__title--big num">{selectedVersion || t("home.noVersion")}</h2>
+          <div className="hero__chips">
+            <span className={`chip ${isInstalled ? "chip--solid" : ""}`}>
+              {isInstalled ? t("home.installed") : t("home.notInstalled")}
+            </span>
+            <span className="chip num">{t("home.plays", { count: playtime?.sessions ?? 0 })}</span>
+            <span className="chip num">{formatPlaytime(playtime?.totalSeconds ?? 0, t)}</span>
+          </div>
         </div>
       </section>
+
+      <section className="play-bar card">
+        <div className="play-bar__field">
+          <span className="field__label">{t("home.selectVersion")}</span>
+          <select
+            className="select"
+            value={selectValue}
+            onChange={(event) => onSelectVersion(event.target.value)}
+            disabled={installing || gameRunning || installedOptions.length === 0}
+          >
+            {installedOptions.length === 0 ? (
+              <option value="">{t("home.noInstalled")}</option>
+            ) : (
+              <>
+                {!isInstalled ? <option value="">{t("home.pickInstalled")}</option> : null}
+                {installedOptions.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.id}
+                  </option>
+                ))}
+              </>
+            )}
+          </select>
+        </div>
+
+        <div className="play-bar__field">
+          <span className="field__label">{t("accounts.session")}</span>
+          <AccountPicker
+            store={accounts}
+            disabled={gameRunning || installing}
+            onActivate={onActivateAccount}
+            onManage={onOpenAccounts}
+          />
+        </div>
+
+        <div className="play-bar__action">
+          {gameRunning ? (
+            <>
+              <PlayTimer startedAt={gameStartedAt} />
+              <button type="button" className="play-bar__play play-bar__play--stop" onClick={onStop}>
+                {t("home.stop")}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className={`play-bar__play${installing ? " play-bar__play--busy" : ""}`}
+              onClick={isInstalled ? onPlay : onInstall}
+              disabled={installing || !selectedVersion || (isInstalled && !accounts?.activeId)}
+              title={isInstalled && !accounts?.activeId ? t("home.needAccount") : undefined}
+            >
+              {installing ? t("home.installing") : isInstalled ? t("home.play") : t("home.install")}
+            </button>
+          )}
+        </div>
+      </section>
+
+      <p className="hero__hint">{t("home.launchHint")}</p>
 
       {progress ? (
         <ProgressCard progress={progress} cancelling={cancelling} onCancel={onCancel} />

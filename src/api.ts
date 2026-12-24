@@ -77,6 +77,8 @@ export interface Settings {
   showSnapshots: boolean;
   closeLauncherOnStart: boolean;
   playerName: string;
+  /** What the launcher does when the game starts. */
+  onPlay: "minimize" | "close" | "stay";
 }
 
 export interface Account {
@@ -95,7 +97,17 @@ export interface GameState {
   running: boolean;
   exitCode: number | null;
   versionId: string;
+  /** Unix seconds when the running session started. */
+  startedAt: number | null;
 }
+
+export interface VersionPlaytime {
+  totalSeconds: number;
+  sessions: number;
+  lastPlayed: number;
+}
+
+export type PlaytimeMap = Record<string, VersionPlaytime>;
 
 export const GAME_EVENT = "voltex://game";
 
@@ -200,6 +212,8 @@ export const api = {
   installUpdate: () => call<void>("install_update"),
   openReleasePage: () => call<void>("open_release_page"),
   launchGame: (versionId: string) => call<void>("launch_game", { versionId }),
+  stopGame: () => call<void>("stop_game"),
+  getPlaytime: () => call<PlaytimeMap>("get_playtime"),
   listAccounts: () => call<AccountStore>("list_accounts"),
   addAccount: (name: string) => call<AccountStore>("add_account", { name }),
   setActiveAccount: (id: string) => call<AccountStore>("set_active_account", { id }),

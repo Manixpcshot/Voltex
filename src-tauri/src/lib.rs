@@ -12,6 +12,7 @@ mod java_runtime;
 mod minecraft;
 mod net;
 mod paths;
+mod playtime;
 mod proc;
 mod settings;
 mod system;
@@ -45,6 +46,8 @@ pub fn run() {
             commands::add_account,
             commands::set_active_account,
             commands::remove_account,
+            commands::stop_game,
+            commands::get_playtime,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Voltex Launcher");

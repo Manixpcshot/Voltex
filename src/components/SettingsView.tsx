@@ -156,6 +156,20 @@ export function SettingsView({
         </div>
 
         <div className="field">
+          <span className="field__label">{t("settings.onPlay")}</span>
+          <select
+            className="select"
+            value={draft.onPlay}
+            onChange={(event) => update("onPlay", event.target.value as Settings["onPlay"])}
+          >
+            <option value="minimize">{t("settings.onPlayMinimize")}</option>
+            <option value="close">{t("settings.onPlayClose")}</option>
+            <option value="stay">{t("settings.onPlayStay")}</option>
+          </select>
+          <span className="field__hint">{t("settings.onPlayHint")}</span>
+        </div>
+
+        <div className="field">
           <span className="field__label">{t("settings.javaPath")}</span>
           <div className="field__row">
             <input

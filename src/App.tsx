@@ -7,6 +7,7 @@ import {
   onGameState,
   onProgress,
   type AccountStore,
+  type PlaytimeMap,
   type AppInfo,
   type InstalledVersion,
   type JavaInstallation,
@@ -51,6 +52,8 @@ export default function App() {
   const [updateError, setUpdateError] = useState<string | null>(null);
   const autoUpdateStarted = useRef(false);
   const [gameRunning, setGameRunning] = useState(false);
+  const [gameStartedAt, setGameStartedAt] = useState<number | null>(null);
+  const [playtime, setPlaytime] = useState<PlaytimeMap>({});
   const [accounts, setAccounts] = useState<AccountStore | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
   const [installed, setInstalled] = useState<InstalledVersion[]>([]);
@@ -123,6 +126,7 @@ export default function App() {
 
         try {
           setAccounts(await api.listAccounts());
+          setPlaytime(await api.getPlaytime());
         } catch (error) {
           if (!cancelled) pushLog("warn", String(error));
         }
@@ -369,11 +373,14 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     void onGameState((payload) => {
       setGameRunning(payload.running);
+      setGameStartedAt(payload.running ? payload.startedAt : null);
       if (!payload.running) {
         showNotice(
           payload.exitCode === 0 || payload.exitCode === null ? "ok" : "error",
           `Minecraft ${payload.versionId} · ${payload.exitCode ?? "?"}`,
         );
+        // Playtime is recorded by the backend when the game exits; refresh the stats.
+        void api.getPlaytime().then(setPlaytime).catch(() => undefined);
       }
     }).then((fn) => {
       unlisten = fn;
@@ -386,12 +393,22 @@ export default function App() {
     try {
       await api.launchGame(selectedVersion);
       setGameRunning(true);
+      setGameStartedAt(Math.floor(Date.now() / 1000));
       showNotice("ok", `${selectedVersion} · ${t("home.launching")}`);
     } catch (error) {
       pushLog("error", String(error));
       showNotice("error", String(error));
     }
   }, [selectedVersion, gameRunning, pushLog, showNotice, t]);
+
+  const stopGame = useCallback(async () => {
+    try {
+      await api.stopGame();
+    } catch (error) {
+      pushLog("error", String(error));
+      showNotice("error", String(error));
+    }
+  }, [pushLog, showNotice]);
 
   const addAccount = useCallback(
     async (name: string) => {
@@ -589,6 +606,12 @@ export default function App() {
                   gameRunning={gameRunning}
                   onCancel={() => void cancelInstall()}
                   onOpenFolder={() => void openGameDir()}
+                  onStop={() => void stopGame()}
+                  gameStartedAt={gameStartedAt}
+                  playtime={playtime[selectedVersion]}
+                  accounts={accounts}
+                  onActivateAccount={(id) => void activateAccount(id)}
+                  onOpenAccounts={() => setRoute("accounts")}
                 />
                 <LogConsole entries={logs} onClear={() => setLogs([])} />
               </>

@@ -162,6 +162,7 @@ function defaultSettings(): Settings {
     downloadConcurrency: 12,
     jvmArgs: "",
     playerName: "Player",
+    onPlay: "minimize",
     lastVersion: "1.21.4",
     showSnapshots: false,
     closeLauncherOnStart: false,
@@ -329,6 +330,10 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
       if (demoAccounts.activeId === id) demoAccounts.activeId = demoAccounts.accounts[0]?.id ?? null;
       return demoAccounts as unknown as T;
     }
+    case "stop_game":
+      return undefined as unknown as T;
+    case "get_playtime":
+      return { "1.21.4": { totalSeconds: 12180, sessions: 9, lastPlayed: 1766500000 } } as unknown as T;
     case "launch_game":
       return undefined as unknown as T;
     case "install_update":
