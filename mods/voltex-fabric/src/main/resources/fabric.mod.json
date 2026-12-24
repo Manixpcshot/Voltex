@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "voltex",
+  "version": "${version}",
+  "name": "Voltex HUD",
+  "description": "FPS, CPS and WASD overlay with a Right Shift settings screen. Ships with Voltex Launcher.",
+  "authors": ["Voltex"],
+  "environment": "client",
+  "entrypoints": {
+    "client": ["app.voltex.hud.VoltexMod"]
+  },
+  "mixins": ["voltex.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
