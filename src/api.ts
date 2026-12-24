@@ -79,7 +79,11 @@ export interface Settings {
   playerName: string;
   /** What the launcher does when the game starts. */
   onPlay: "minimize" | "close" | "stay";
+  theme: ThemeId;
 }
+
+export const THEME_IDS = ["violet", "light", "amber", "pink", "emerald", "ocean"] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
 
 export interface Account {
   id: string;

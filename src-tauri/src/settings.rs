@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::{LauncherError, Result};
 use crate::paths;
 
+/// Theme ids the launcher knows; anything else falls back to `violet`.
+pub const THEMES: [&str; 6] = ["violet", "light", "amber", "pink", "emerald", "ocean"];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -26,6 +29,8 @@ pub struct Settings {
     pub player_name: String,
     /// What the launcher does when the game starts: `minimize`, `close` or `stay`.
     pub on_play: String,
+    /// Colour theme id, see `THEMES` in the UI.
+    pub theme: String,
 }
 
 impl Default for Settings {
@@ -43,6 +48,7 @@ impl Default for Settings {
             close_launcher_on_start: false,
             player_name: "Player".to_string(),
             on_play: "minimize".to_string(),
+            theme: "violet".to_string(),
         }
     }
 }
@@ -81,6 +87,9 @@ impl Settings {
         self.player_name = if name.is_empty() { "Player".to_string() } else { name };
         if !matches!(self.on_play.as_str(), "minimize" | "close" | "stay") {
             self.on_play = "minimize".to_string();
+        }
+        if !THEMES.contains(&self.theme.as_str()) {
+            self.theme = "violet".to_string();
         }
         if self.language != "en" && self.language != "fa" {
             self.language = "en".to_string();

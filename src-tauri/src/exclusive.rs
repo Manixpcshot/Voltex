@@ -22,24 +22,38 @@ pub struct ExclusiveVersion {
     pub status: String,
 }
 
-fn build(base: &str, loader: &str, loader_label: &str) -> ExclusiveVersion {
+fn build(base: &str, loader: &str, loader_label: &str, mods: &[&str]) -> ExclusiveVersion {
     ExclusiveVersion {
         id: format!("voltex-{loader}-{base}"),
         base_version: base.to_string(),
         loader: loader.to_string(),
         loader_label: loader_label.to_string(),
-        mods: vec![
-            "Fabric API".to_string(),
-            "Voltex HUD (FPS · CPS · WASD · Right Shift)".to_string(),
-        ],
+        mods: mods.iter().map(|m| m.to_string()).collect(),
         status: "planned".to_string(),
     }
 }
 
+/// Fabric does not run on 1.8, so the old build uses Forge.
 pub fn curated() -> Vec<ExclusiveVersion> {
     vec![
-        build("1.21.4", "fabric", "Fabric"),
-        build("1.20.1", "fabric", "Fabric"),
+        build(
+            "1.21.4",
+            "fabric",
+            "Fabric",
+            &["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
+        ),
+        build(
+            "1.20.1",
+            "fabric",
+            "Fabric",
+            &["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
+        ),
+        build(
+            "1.8.9",
+            "forge",
+            "Forge",
+            &["Forge", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
+        ),
     ]
 }
 
