@@ -79,6 +79,18 @@ export interface Settings {
   playerName: string;
 }
 
+export interface Account {
+  id: string;
+  name: string;
+  uuid: string;
+  createdAt: number;
+}
+
+export interface AccountStore {
+  accounts: Account[];
+  activeId: string | null;
+}
+
 export interface GameState {
   running: boolean;
   exitCode: number | null;
@@ -188,6 +200,10 @@ export const api = {
   installUpdate: () => call<void>("install_update"),
   openReleasePage: () => call<void>("open_release_page"),
   launchGame: (versionId: string) => call<void>("launch_game", { versionId }),
+  listAccounts: () => call<AccountStore>("list_accounts"),
+  addAccount: (name: string) => call<AccountStore>("add_account", { name }),
+  setActiveAccount: (id: string) => call<AccountStore>("set_active_account", { id }),
+  removeAccount: (id: string) => call<AccountStore>("remove_account", { id }),
   openGameDir: () => call<string>("open_game_dir"),
   openConfigDir: () => call<string>("open_config_dir"),
 };

@@ -239,17 +239,6 @@ export function SettingsView({
         </div>
 
         <div className="field">
-          <span className="field__label">{t("settings.playerName")}</span>
-          <input
-            className="input"
-            value={draft.playerName}
-            maxLength={16}
-            onChange={(event) => update("playerName", event.target.value)}
-          />
-          <span className="field__hint">{t("settings.playerNameHint")}</span>
-        </div>
-
-        <div className="field">
           <span className="field__label">{t("settings.jvmArgs")}</span>
           <textarea
             className="textarea"

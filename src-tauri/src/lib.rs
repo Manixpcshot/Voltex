@@ -3,6 +3,7 @@
 //! All Minecraft logic lives here (Rust); the React front end only renders what
 //! these commands return and listens to progress events.
 
+mod accounts;
 mod commands;
 mod error;
 mod events;
@@ -40,6 +41,10 @@ pub fn run() {
             commands::install_update,
             commands::open_release_page,
             commands::launch_game,
+            commands::list_accounts,
+            commands::add_account,
+            commands::set_active_account,
+            commands::remove_account,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Voltex Launcher");
