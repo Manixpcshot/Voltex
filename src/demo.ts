@@ -330,6 +330,17 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
       if (demoAccounts.activeId === id) demoAccounts.activeId = demoAccounts.accounts[0]?.id ?? null;
       return demoAccounts as unknown as T;
     }
+    case "list_exclusive_versions":
+      return [
+        {
+          id: "voltex-fabric-1.21.4",
+          baseVersion: "1.21.4",
+          loader: "fabric",
+          loaderLabel: "Fabric",
+          mods: ["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
+          status: "planned",
+        },
+      ] as unknown as T;
     case "stop_game":
       return undefined as unknown as T;
     case "get_playtime":
