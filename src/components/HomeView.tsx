@@ -19,6 +19,7 @@ interface HomeViewProps {
   cancelling: boolean;
   progress: ProgressEvent | null;
   onInstall: () => void;
+  onPlay: () => void;
   onCancel: () => void;
   onOpenFolder: () => void;
 }
@@ -26,7 +27,6 @@ interface HomeViewProps {
 export function HomeView({
   settings,
   system,
-  versions,
   installed,
   selectedVersion,
   onSelectVersion,
@@ -36,6 +36,7 @@ export function HomeView({
   cancelling,
   progress,
   onInstall,
+  onPlay,
   onCancel,
   onOpenFolder,
 }: HomeViewProps) {
@@ -45,10 +46,9 @@ export function HomeView({
   const isInstalled = Boolean(current?.hasClient);
   const java = javaList[0];
   const javaCompatible = java?.meetsRequirement ?? false;
-  const options = (versions?.versions ?? []).filter(
-    (version) =>
-      version.kind === "release" || (settings.showSnapshots && version.kind === "snapshot"),
-  );
+  // The picker only lists versions that are actually on disk.
+  const installedOptions = installed.filter((entry) => entry.hasClient);
+  const selectValue = isInstalled ? selectedVersion : "";
 
   const buttonLabel = installing
     ? t("home.installing")
@@ -69,7 +69,7 @@ export function HomeView({
             <button
               type="button"
               className={`play-button${installing ? " play-button--busy" : ""}`}
-              onClick={onInstall}
+              onClick={isInstalled ? onPlay : onInstall}
               disabled={installing || !selectedVersion}
             >
               <span className="play-button__label">
@@ -84,15 +84,22 @@ export function HomeView({
               <span className="field__label">{t("home.selectVersion")}</span>
               <select
                 className="select"
-                value={selectedVersion}
+                value={selectValue}
                 onChange={(event) => onSelectVersion(event.target.value)}
-                disabled={installing}
+                disabled={installing || installedOptions.length === 0}
               >
-                {options.map((version) => (
-                  <option key={version.id} value={version.id}>
-                    {version.id}
-                  </option>
-                ))}
+                {installedOptions.length === 0 ? (
+                  <option value="">{t("home.noInstalled")}</option>
+                ) : (
+                  <>
+                    {!isInstalled ? <option value="">{t("home.pickInstalled")}</option> : null}
+                    {installedOptions.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.id}
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
               <span className="field__hint">
                 {detail ? `${t("versions.releaseDate")}: ${formatDate(detail.releaseTime, language)}` : "—"}

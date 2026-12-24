@@ -499,6 +499,9 @@ export default function App() {
                   cancelling={cancelling}
                   progress={progress}
                   onInstall={() => void startInstall()}
+                  onPlay={() =>
+                    showNotice("ok", t("home.playNotReady"))
+                  }
                   onCancel={() => void cancelInstall()}
                   onOpenFolder={() => void openGameDir()}
                 />
