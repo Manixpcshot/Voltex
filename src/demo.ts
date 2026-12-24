@@ -8,6 +8,7 @@
  */
 import type {
   AccountStore,
+  Profile,
   AppInfo,
   UpdateInfo,
   InstallReport,
@@ -164,6 +165,7 @@ function defaultSettings(): Settings {
     playerName: "Player",
     onPlay: "minimize",
     theme: "violet",
+    curseforgeApiKey: "",
     lastVersion: "1.21.4",
     showSnapshots: false,
     closeLauncherOnStart: false,
@@ -272,6 +274,11 @@ async function simulateInstall(versionId: string): Promise<InstallReport> {
     assetCount: 3412,
   };
 }
+
+const demoProfiles: { profiles: Profile[]; activeId: string | null } = {
+  profiles: [],
+  activeId: null,
+};
 
 export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   switch (command) {
@@ -397,6 +404,59 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
       return loadSettings().gameDir as unknown as T;
     case "open_config_dir":
       return "C:\\Users\\Player\\AppData\\Roaming\\Voltex" as unknown as T;
+    case "list_profiles":
+      return demoProfiles as unknown as T;
+    case "create_profile": {
+      const profile: Profile = {
+        id: `demo-${demoProfiles.profiles.length + 1}`,
+        name: String(args?.name ?? "Profile"),
+        gameVersion: String(args?.gameVersion ?? "1.21.4"),
+        loader: (args?.loader as Profile["loader"]) ?? "fabric",
+        versionId: String(args?.versionId ?? "voltex-fabric-1.21.4"),
+        mods: [],
+        createdAt: Date.now(),
+      };
+      demoProfiles.profiles.push(profile);
+      return profile as unknown as T;
+    }
+    case "delete_profile":
+      demoProfiles.profiles = demoProfiles.profiles.filter((p) => p.id !== args?.profileId);
+      if (demoProfiles.activeId === args?.profileId) demoProfiles.activeId = null;
+      return demoProfiles as unknown as T;
+    case "set_active_profile":
+      demoProfiles.activeId = (args?.profileId as string | null) ?? null;
+      return demoProfiles as unknown as T;
+    case "search_mods":
+      return [
+        {
+          provider: args?.provider ?? "modrinth",
+          projectId: "demo-mod",
+          title: `Demo mod for ${String(args?.query ?? "")}`,
+          description: "Preview only. Real search runs in the desktop launcher.",
+          iconUrl: null,
+          downloads: 12345,
+        },
+      ] as unknown as T;
+    case "install_mod":
+    case "remove_mod": {
+      const profile = demoProfiles.profiles.find((p) => p.id === args?.profileId);
+      if (!profile) throw new Error("profile does not exist");
+      if (command === "install_mod") {
+        profile.mods.push({
+          provider: args?.provider as Profile["mods"][number]["provider"],
+          projectId: String(args?.projectId),
+          title: `Demo mod ${String(args?.projectId)}`,
+          versionName: "1.0.0",
+          fileName: `demo-${String(args?.projectId)}.jar`,
+          dependency: false,
+        });
+      } else {
+        profile.mods = profile.mods.filter(
+          (m) => !(m.provider === args?.provider && m.projectId === args?.projectId),
+        );
+      }
+      return profile as unknown as T;
+    }
     default:
       throw new Error(`[preview] command "${command}" is not available in the browser preview`);
   }

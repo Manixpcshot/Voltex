@@ -5,7 +5,7 @@ import { useI18n } from "../language";
 import { BrandLockup } from "./Logo";
 import { IconHome, IconInfo, IconLayers, IconSliders, IconUser } from "./Icons";
 
-export type Route = "home" | "versions" | "accounts" | "settings" | "about";
+export type Route = "home" | "versions" | "profiles" | "accounts" | "settings" | "about";
 
 interface SidebarProps {
   route: Route;
@@ -34,6 +34,7 @@ export function Sidebar({
       icon: <IconLayers />,
       badge: installedCount > 0 ? String(installedCount) : undefined,
     },
+    { route: "profiles", label: t("nav.profiles"), icon: <IconLayers /> },
     { route: "accounts", label: t("nav.accounts"), icon: <IconUser /> },
     { route: "settings", label: t("nav.settings"), icon: <IconSliders /> },
     { route: "about", label: t("nav.about"), icon: <IconInfo /> },
