@@ -10,17 +10,30 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Properties;
 
-/** HUD options, stored in config/voltex-hud.properties. */
+/** All Voltex HUD options, stored in config/voltex-hud.properties. */
 public final class HudConfig {
-    /** Corner order used by the settings button. */
-    public static final String[] CORNERS = {"top-left", "top-right", "bottom-left", "bottom-right"};
+    public static final int OPACITY_MIN = 20;
+    public static final int OPACITY_MAX = 100;
+    public static final int SCALE_MIN = 50;
+    public static final int SCALE_MAX = 150;
+    public static final int SPEED_MIN = 1;
+    public static final int SPEED_MAX = 10;
 
     private static final HudConfig INSTANCE = new HudConfig();
 
-    public boolean showFps = true;
-    public boolean showCps = true;
-    public boolean showWasd = true;
-    public int corner = 0;
+    /** Per element (indexed by HudElement ordinal). */
+    public final boolean[] visible = {true, true, true};
+    /** Top-left corner as a fraction of the free space on screen (0..1). */
+    public final float[] posX = {0.01f, 0.01f, 0.01f};
+    public final float[] posY = {0.01f, 0.07f, 0.13f};
+
+    public boolean background = true;
+    public boolean shadow = true;
+    public int theme = 0;
+    public int opacity = 75;
+    public int scale = 100;
+    public boolean animations = true;
+    public int animSpeed = 5;
 
     private HudConfig() {
     }
@@ -31,6 +44,15 @@ public final class HudConfig {
 
     private static File file() {
         return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "voltex-hud.properties");
+    }
+
+    public void resetLayout() {
+        for (HudElement element : HudElement.values()) {
+            int i = element.ordinal();
+            visible[i] = true;
+            posX[i] = 0.01f;
+            posY[i] = 0.01f + 0.06f * i;
+        }
     }
 
     public static void load() {
@@ -44,22 +66,39 @@ public final class HudConfig {
         } catch (IOException ignored) {
             return;
         }
-        INSTANCE.showFps = Boolean.parseBoolean(props.getProperty("fps", "true"));
-        INSTANCE.showCps = Boolean.parseBoolean(props.getProperty("cps", "true"));
-        INSTANCE.showWasd = Boolean.parseBoolean(props.getProperty("wasd", "true"));
-        try {
-            INSTANCE.corner = Math.floorMod(Integer.parseInt(props.getProperty("corner", "0")), CORNERS.length);
-        } catch (NumberFormatException ignored) {
-            INSTANCE.corner = 0;
+        HudConfig c = INSTANCE;
+        for (HudElement element : HudElement.values()) {
+            int i = element.ordinal();
+            String key = element.key();
+            c.visible[i] = bool(props, key, true);
+            c.posX[i] = clampF(num(props, key + ".x", c.posX[i]));
+            c.posY[i] = clampF(num(props, key + ".y", c.posY[i]));
         }
+        c.background = bool(props, "bg", true);
+        c.shadow = bool(props, "shadow", true);
+        c.theme = clampInt(intOf(props, "theme", 0), 0, Theme.NAMES.length - 1);
+        c.opacity = clampInt(intOf(props, "opacity", 75), OPACITY_MIN, OPACITY_MAX);
+        c.scale = clampInt(intOf(props, "scale", 100), SCALE_MIN, SCALE_MAX);
+        c.animations = bool(props, "anim", true);
+        c.animSpeed = clampInt(intOf(props, "animSpeed", 5), SPEED_MIN, SPEED_MAX);
     }
 
     public void save() {
         Properties props = new Properties();
-        props.setProperty("fps", Boolean.toString(showFps));
-        props.setProperty("cps", Boolean.toString(showCps));
-        props.setProperty("wasd", Boolean.toString(showWasd));
-        props.setProperty("corner", Integer.toString(corner));
+        for (HudElement element : HudElement.values()) {
+            int i = element.ordinal();
+            String key = element.key();
+            props.setProperty(key, Boolean.toString(visible[i]));
+            props.setProperty(key + ".x", Float.toString(posX[i]));
+            props.setProperty(key + ".y", Float.toString(posY[i]));
+        }
+        props.setProperty("bg", Boolean.toString(background));
+        props.setProperty("shadow", Boolean.toString(shadow));
+        props.setProperty("theme", Integer.toString(theme));
+        props.setProperty("opacity", Integer.toString(opacity));
+        props.setProperty("scale", Integer.toString(scale));
+        props.setProperty("anim", Boolean.toString(animations));
+        props.setProperty("animSpeed", Integer.toString(animSpeed));
         File file = file();
         try {
             file.getParentFile().mkdirs();
@@ -69,5 +108,33 @@ public final class HudConfig {
         } catch (IOException ignored) {
             // Settings are a convenience; a failed write must never crash the game.
         }
+    }
+
+    private static boolean bool(Properties p, String key, boolean def) {
+        return Boolean.parseBoolean(p.getProperty(key, Boolean.toString(def)));
+    }
+
+    private static float num(Properties p, String key, float def) {
+        try {
+            return Float.parseFloat(p.getProperty(key, Float.toString(def)));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private static int intOf(Properties p, String key, int def) {
+        try {
+            return Integer.parseInt(p.getProperty(key, Integer.toString(def)));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    static int clampInt(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    static float clampF(float v) {
+        return Math.max(0f, Math.min(1f, v));
     }
 }

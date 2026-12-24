@@ -195,7 +195,7 @@ jobs:
             # download-artifact preserves the folder layout of the uploaded
             # globs, so collect files explicitly instead of uploading
             # "artifacts/*" (which would include directories).
-            mapfile -t FILES < <(find artifacts -type f | sort)
+            mapfile -t FILES < <(find artifacts -type f ! -name '*.log' | sort)
             printf 'uploading: %s\n' "${FILES[@]}"
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "Release $TAG already exists - uploading assets"
