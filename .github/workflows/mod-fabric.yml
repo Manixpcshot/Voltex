@@ -44,9 +44,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           {
-            echo "Gradle build failed. Last 120 lines of the log:"
+            echo "Gradle build failed. Key lines:"
             echo '```'
-            tail -n 120 gradle-build.log | cut -c1-300
+            grep -n -A12 -E "What went wrong|Caused by|FAILURE" gradle-build.log | head -n 80 | cut -c1-300
             echo '```'
           } > report.md
           gh pr comment "${{ github.event.pull_request.number }}" --body-file report.md || true
