@@ -211,6 +211,9 @@ export default function App() {
         );
         showNotice("ok", `${report.versionId} · ${t("home.installed")}`);
         await refreshInstalled();
+        // Keep the finished progress visible for a moment, then fall back to the
+        // regular overview card.
+        window.setTimeout(() => setProgress(null), 1800);
         try {
           setSettings(await api.getSettings());
         } catch {

@@ -195,6 +195,18 @@ CI (`.github/workflows/ci.yml`) runs typecheck, `vite build`, `cargo check` and
 `.github/workflows/release.yml`, which builds the Windows setup/MSI/portable zip
 and the Linux deb/AppImage, then publishes them as a GitHub release.
 
+### Releasing
+
+```bash
+git tag v0.1.1
+git push origin v0.1.1
+```
+
+The tag starts `.github/workflows/release.yml`, which builds the Windows setup,
+MSI and portable zip plus the Linux deb and AppImage, and publishes them as a
+GitHub release. A manual `workflow_dispatch` runs the same builds without
+publishing, so a broken bundle is caught before a tag is cut.
+
 ### Regenerating icons
 
 ```bash
