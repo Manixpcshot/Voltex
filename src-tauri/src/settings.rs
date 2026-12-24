@@ -1,0 +1,106 @@
+//! Launcher settings, persisted as json in the user config directory.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{LauncherError, Result};
+use crate::paths;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// `en` (default) or `fa`.
+    pub language: String,
+    pub ram_min_mb: u32,
+    pub ram_max_mb: u32,
+    /// Manual java executable override, e.g. `C:\Program Files\Java\jdk-21\bin\java.exe`.
+    pub java_path: Option<String>,
+    pub game_dir: String,
+    pub download_concurrency: u32,
+    pub jvm_args: String,
+    pub last_version: Option<String>,
+    pub show_snapshots: bool,
+    pub close_launcher_on_start: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: "en".to_string(),
+            ram_min_mb: 512,
+            ram_max_mb: 4096,
+            java_path: None,
+            game_dir: String::new(),
+            download_concurrency: 12,
+            jvm_args: String::new(),
+            last_version: None,
+            show_snapshots: false,
+            close_launcher_on_start: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn game_dir_path(&self) -> Result<PathBuf> {
+        if self.game_dir.trim().is_empty() {
+            paths::default_game_dir()
+        } else {
+            Ok(PathBuf::from(self.game_dir.trim()))
+        }
+    }
+
+    /// Clamps ram values into something the JVM accepts and that fits the
+    /// machine, then fills in defaults for empty fields.
+    pub fn sanitize(&mut self, total_memory_mb: u64) {
+        let total = total_memory_mb.max(1024) as u32;
+        if self.game_dir.trim().is_empty() {
+            self.game_dir = paths::default_game_dir()
+                .map(|path| path.to_string_lossy().to_string())
+                .unwrap_or_default();
+        }
+        self.ram_min_mb = self.ram_min_mb.clamp(256, total.saturating_sub(512).max(512));
+        let max_allowed = (total.saturating_sub(512)).max(512);
+        self.ram_max_mb = self.ram_max_mb.clamp(1024.min(max_allowed), max_allowed);
+        if self.ram_min_mb > self.ram_max_mb {
+            self.ram_min_mb = self.ram_max_mb;
+        }
+        self.download_concurrency = self.download_concurrency.clamp(1, 32);
+        if self.language != "en" && self.language != "fa" {
+            self.language = "en".to_string();
+        }
+        if self.java_path.as_ref().is_some_and(|path| path.trim().is_empty()) {
+            self.java_path = None;
+        }
+    }
+}
+
+pub fn load_or_default() -> Settings {
+    let mut settings = Settings::default();
+    if let Ok(path) = paths::settings_file() {
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            if let Ok(parsed) = serde_json::from_str::<Settings>(&raw) {
+                settings = parsed;
+            }
+        }
+    }
+    if settings.game_dir.trim().is_empty() {
+        if let Ok(dir) = paths::default_game_dir() {
+            settings.game_dir = dir.to_string_lossy().to_string();
+        }
+    }
+    settings
+}
+
+pub fn save(settings: &Settings) -> Result<()> {
+    let path = paths::settings_file()?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            LauncherError::Other(format!("could not create {parent:?}: {err}"))
+        })?;
+    }
+    let json = serde_json::to_string_pretty(settings)?;
+    std::fs::write(&path, json)
+        .map_err(|err| LauncherError::Other(format!("could not write {path:?}: {err}")))?;
+    Ok(())
+}

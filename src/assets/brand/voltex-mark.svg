@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Voltex">
+  <defs>
+    <linearGradient id="voltexGradient" x1="0.05" y1="0" x2="0.95" y2="1">
+      <stop offset="0" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <mask id="voltexSlit">
+      <rect width="1024" height="1024" fill="#ffffff"/>
+      <rect x="484" y="470" width="56" height="420" transform="rotate(19 512 680)" fill="#000" mask="none"/>
+    </mask>
+  </defs>
+  <path fill="url(#voltexGradient)" mask="url(#voltexSlit)" d="M 262 196 L 430 196 L 512 566 L 594 196 L 762 196 L 542 846 L 482 846 Z"/>
+</svg>

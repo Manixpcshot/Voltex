@@ -1,0 +1,345 @@
+//! The IPC surface. Every command is a thin wrapper around the launcher core:
+//! the web view asks, Rust decides and does the work.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, State};
+
+use crate::error::{LauncherError, Result};
+use crate::events::log;
+use crate::java::{self, JavaInstallation};
+use crate::minecraft::assets::AssetIndex;
+use crate::minecraft::installer::{self, InstallReport, InstalledVersion};
+use crate::minecraft::manifest::{VersionManifest, VersionSummary};
+use crate::minecraft::version::VersionDetail;
+use crate::paths;
+use crate::proc::command;
+use crate::settings::{self, Settings};
+use crate::system::{self, SystemInfo};
+
+const MANIFEST_TTL: Duration = Duration::from_secs(600);
+
+pub struct AppState {
+    pub client: reqwest::Client,
+    pub settings: Mutex<Settings>,
+    pub installing: Arc<AtomicBool>,
+    pub cancel: Arc<AtomicBool>,
+    manifest: Mutex<Option<(Instant, VersionManifest)>>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self {
+            client: crate::net::build_client(),
+            settings: Mutex::new(settings::load_or_default()),
+            installing: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(AtomicBool::new(false)),
+            manifest: Mutex::new(None),
+        }
+    }
+
+    fn settings_snapshot(&self) -> Settings {
+        match self.settings.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    fn cached_manifest(&self) -> Option<VersionManifest> {
+        let guard = match self.manifest.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        match guard.as_ref() {
+            Some((fetched_at, manifest)) if fetched_at.elapsed() < MANIFEST_TTL => {
+                Some(manifest.clone())
+            }
+            _ => None,
+        }
+    }
+
+    fn store_manifest(&self, manifest: VersionManifest) {
+        let mut guard = match self.manifest.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *guard = Some((Instant::now(), manifest));
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionsResponse {
+    pub latest_release: String,
+    pub latest_snapshot: String,
+    pub versions: Vec<VersionSummary>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub identifier: String,
+    pub tauri_version: String,
+}
+
+// --------------------------------------------------------------------- settings
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Result<Settings> {
+    Ok(state.settings_snapshot())
+}
+
+#[tauri::command]
+pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings> {
+    let total = system::total_memory_mb();
+    let mut next = settings;
+    next.sanitize(total);
+    if let Ok(dir) = next.game_dir_path() {
+        let _ = std::fs::create_dir_all(&dir);
+    }
+    settings::save(&next)?;
+    if let Ok(mut guard) = state.settings.lock() {
+        *guard = next.clone();
+    }
+    Ok(next)
+}
+
+#[tauri::command]
+pub fn get_system_info() -> Result<SystemInfo> {
+    Ok(system::system_info())
+}
+
+#[tauri::command]
+pub fn get_app_info() -> Result<AppInfo> {
+    Ok(AppInfo {
+        name: "Voltex Launcher".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        identifier: "app.voltex.launcher".to_string(),
+        tauri_version: tauri::VERSION.to_string(),
+    })
+}
+
+// --------------------------------------------------------------------- versions
+
+#[tauri::command]
+pub async fn list_versions(
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> Result<VersionsResponse> {
+    let manifest = if force_refresh.unwrap_or(false) {
+        None
+    } else {
+        state.cached_manifest()
+    };
+    let manifest = match manifest {
+        Some(manifest) => manifest,
+        None => {
+            let manifest = installer::fetch_manifest(&state.client).await?;
+            state.store_manifest(manifest.clone());
+            manifest
+        }
+    };
+    Ok(VersionsResponse {
+        latest_release: manifest.latest.release.clone(),
+        latest_snapshot: manifest.latest.snapshot.clone(),
+        versions: manifest.versions.clone(),
+    })
+}
+
+#[tauri::command]
+pub async fn get_version_detail(
+    state: State<'_, AppState>,
+    version_id: String,
+) -> Result<VersionDetail> {
+    let settings = state.settings_snapshot();
+    let game_dir = settings.game_dir_path()?;
+    let version = installer::load_version_json(&state.client, &game_dir, &version_id).await?;
+
+    let (asset_count, asset_size) = cached_asset_stats(&game_dir, &version_id, &version);
+    Ok(VersionDetail {
+        id: version.id.clone(),
+        kind: version.kind.clone(),
+        release_time: version.release_time.clone().unwrap_or_default(),
+        java_major: version.required_java_major(),
+        java_component: version.java_component(),
+        main_class: version.main_class.clone().unwrap_or_default(),
+        asset_index_id: version
+            .asset_index
+            .as_ref()
+            .map(|index| index.id.clone())
+            .unwrap_or_default(),
+        library_count: version.libraries.len() as u32,
+        client_sha1: version
+            .downloads
+            .as_ref()
+            .and_then(|downloads| downloads.client.as_ref())
+            .and_then(|client| client.sha1.clone())
+            .unwrap_or_default(),
+        client_size: version
+            .downloads
+            .as_ref()
+            .and_then(|downloads| downloads.client.as_ref())
+            .and_then(|client| client.size)
+            .unwrap_or_default(),
+        asset_count,
+        asset_size,
+    })
+}
+
+fn cached_asset_stats(
+    game_dir: &std::path::Path,
+    version_id: &str,
+    version: &crate::minecraft::version::VersionJson,
+) -> (u64, u64) {
+    let Some(index_ref) = version.asset_index.as_ref() else {
+        return (0, 0);
+    };
+    let path = game_dir
+        .join("assets")
+        .join("indexes")
+        .join(format!("{}.json", index_ref.id));
+    if let Ok(bytes) = std::fs::read(&path) {
+        if let Ok(index) = serde_json::from_slice::<AssetIndex>(&bytes) {
+            let unique = index.unique_objects().len() as u64;
+            return (unique, index.total_size());
+        }
+    }
+    let _ = version_id;
+    (0, index_ref.total_size.unwrap_or(0))
+}
+
+#[tauri::command]
+pub fn get_installed_versions(state: State<'_, AppState>) -> Result<Vec<InstalledVersion>> {
+    let settings = state.settings_snapshot();
+    let game_dir = settings.game_dir_path()?;
+    Ok(installer::list_installed(&game_dir))
+}
+
+// ----------------------------------------------------------------------- install
+
+#[tauri::command]
+pub async fn install_version(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    version_id: String,
+) -> Result<InstallReport> {
+    if state.installing.swap(true, Ordering::SeqCst) {
+        return Err(LauncherError::Other(
+            "An installation is already running".to_string(),
+        ));
+    }
+    let result = run_install(&app, &state, &version_id).await;
+    state.installing.store(false, Ordering::SeqCst);
+    state.cancel.store(false, Ordering::SeqCst);
+    result
+}
+
+async fn run_install(app: &AppHandle, state: &State<'_, AppState>, version_id: &str) -> Result<InstallReport> {
+    let settings = state.settings_snapshot();
+    let game_dir = settings.game_dir_path()?;
+    std::fs::create_dir_all(&game_dir).map_err(|err| {
+        LauncherError::Other(format!("could not create {}: {err}", game_dir.display()))
+    })?;
+
+    state.cancel.store(false, Ordering::SeqCst);
+    log(app, "info", format!("Installing Minecraft {version_id} into {}", game_dir.display()));
+
+    let report = installer::install(installer::InstallRequest {
+        client: &state.client,
+        app,
+        game_dir: game_dir.clone(),
+        version_id: version_id.to_string(),
+        concurrency: settings.download_concurrency as usize,
+        cancel: &state.cancel,
+    })
+    .await?;
+
+    let mut next = settings;
+    next.last_version = Some(version_id.to_string());
+    if let Ok(mut guard) = state.settings.lock() {
+        *guard = next.clone();
+    }
+    let _ = settings::save(&next);
+
+    let _ = app;
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn cancel_install(state: State<'_, AppState>) -> Result<bool> {
+    state.cancel.store(true, Ordering::SeqCst);
+    Ok(true)
+}
+
+// -------------------------------------------------------------------------- java
+
+#[tauri::command]
+pub async fn detect_java(
+    state: State<'_, AppState>,
+    required_major: Option<u32>,
+) -> Result<Vec<JavaInstallation>> {
+    let settings = state.settings_snapshot();
+    let required = required_major.unwrap_or(21);
+    let custom = settings.java_path.clone();
+    let installations = tauri::async_runtime::spawn_blocking(move || {
+        java::detect(custom.as_deref(), required)
+    })
+    .await
+    .map_err(|err| LauncherError::Other(format!("java detection failed: {err}")))?;
+    Ok(installations)
+}
+
+/// Requirement of a game version, resolved without downloading anything if the
+/// version json is already cached on disk.
+#[tauri::command]
+pub async fn get_java_requirement(state: State<'_, AppState>, version_id: String) -> Result<u32> {
+    let settings = state.settings_snapshot();
+    let game_dir = settings.game_dir_path()?;
+    let version = installer::load_version_json(&state.client, &game_dir, &version_id).await?;
+    Ok(version.required_java_major())
+}
+
+// ------------------------------------------------------------------------- shell
+
+#[tauri::command]
+pub fn open_game_dir(state: State<'_, AppState>) -> Result<String> {
+    let settings = state.settings_snapshot();
+    let game_dir = settings.game_dir_path()?;
+    std::fs::create_dir_all(&game_dir).ok();
+    open_in_file_manager(&game_dir)?;
+    Ok(game_dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn open_config_dir() -> Result<String> {
+    let dir = paths::config_dir()?;
+    std::fs::create_dir_all(&dir).ok();
+    open_in_file_manager(&dir)?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+fn open_in_file_manager(path: &std::path::Path) -> Result<()> {
+    #[cfg(windows)]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = "xdg-open";
+
+    command(program)
+        .arg(path)
+        .spawn()
+        .map_err(|err| LauncherError::Other(format!("could not open {path:?}: {err}")))?;
+    Ok(())
+}

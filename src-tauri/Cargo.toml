@@ -1,0 +1,47 @@
+[package]
+name = "voltex-launcher"
+version = "0.1.0"
+description = "Voltex Launcher - an unofficial Minecraft launcher"
+authors = ["Voltex Launcher contributors"]
+edition = "2021"
+rust-version = "1.77.2"
+license = "MIT"
+repository = "https://github.com/Manixpcshot/Voltex"
+
+[lib]
+name = "voltex_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+    "json",
+    "stream",
+    "gzip",
+] }
+tokio = { version = "1", features = ["rt", "fs", "io-util", "time", "sync", "macros"] }
+futures-util = "0.3"
+sha1 = "0.10"
+hex = "0.4"
+thiserror = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sysinfo = "0.33"
+dirs = "5"
+
+[features]
+# This feature is used for production builds where `devUrl` points to the
+# filesystem and is not reachable.
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

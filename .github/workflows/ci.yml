@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (typecheck + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build frontend
+        run: npx vite build
+
+  rust:
+    name: Rust ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            patchelf
+
+      - run: npm ci
+      - name: Build frontend (needed by generate_context!)
+        run: npx vite build
+
+      - name: cargo check
+        id: check
+        working-directory: src-tauri
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo check --all-targets --message-format=short 2>&1 | tee ../cargo-check.log
+
+      - name: cargo test
+        id: test
+        working-directory: src-tauri
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --lib 2>&1 | tee ../cargo-test.log
+
+      # The job log itself is not always reachable from every environment, so on
+      # failure the compiler output is published as an issue for easy reading.
+      - name: Publish diagnostics
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Workflow: $GITHUB_RUN_ID (${{ matrix.os }})"
+            echo '```'
+            sed -e 's/\x1b\[[0-9;]*m//g' cargo-check.log 2>/dev/null | tail -n 220 || echo "no check log"
+            echo '```'
+            echo '```'
+            sed -e 's/\x1b\[[0-9;]*m//g' cargo-test.log 2>/dev/null | tail -n 120 || echo "no test log"
+            echo '```'
+          } > diagnostics.md
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "CI diagnostics: ${{ matrix.os }} #$GITHUB_RUN_ID" \
+            --body-file diagnostics.md || true
