@@ -6,7 +6,7 @@ import { useI18n } from "../language";
 import type { TranslationKey } from "../i18n";
 import { IconDownload, IconRefresh, IconSearch } from "./Icons";
 
-type Filter = "release" | "snapshot" | "old" | "all";
+type Filter = "release" | "snapshot" | "beta" | "alpha";
 
 /** How many rows are rendered at once; the rest is revealed by "Show more". */
 const PAGE_SIZE = 60;
@@ -29,10 +29,10 @@ function matchesFilter(version: VersionSummary, filter: Filter): boolean {
       return version.kind === "release";
     case "snapshot":
       return version.kind === "snapshot";
-    case "old":
-      return version.kind.startsWith("old_");
-    default:
-      return true;
+    case "beta":
+      return version.kind === "old_beta";
+    case "alpha":
+      return version.kind === "old_alpha";
   }
 }
 
@@ -84,16 +84,16 @@ export function VersionsView({
     return {
       release: list.filter((v) => matchesFilter(v, "release")).length,
       snapshot: list.filter((v) => matchesFilter(v, "snapshot")).length,
-      old: list.filter((v) => matchesFilter(v, "old")).length,
-      all: list.length,
+      beta: list.filter((v) => matchesFilter(v, "beta")).length,
+      alpha: list.filter((v) => matchesFilter(v, "alpha")).length,
     };
   }, [versions]);
 
   const filters: Array<{ key: Filter; label: string }> = [
     { key: "release", label: t("versions.filter.release") },
     { key: "snapshot", label: t("versions.filter.snapshot") },
-    { key: "old", label: t("versions.filter.old") },
-    { key: "all", label: t("versions.filter.all") },
+    { key: "beta", label: t("versions.filter.beta") },
+    { key: "alpha", label: t("versions.filter.alpha") },
   ];
 
   const changeFilter = (next: Filter) => {

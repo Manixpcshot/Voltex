@@ -8,6 +8,7 @@
  */
 import type {
   AppInfo,
+  UpdateInfo,
   InstallReport,
   InstalledVersion,
   JavaInstallation,
@@ -286,10 +287,23 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
     case "get_app_info":
       return {
         name: "Voltex Launcher",
-        version: "0.1.0",
+        version: "0.2.0",
         identifier: "app.voltex.launcher",
         tauriVersion: "2",
       } satisfies AppInfo as unknown as T;
+    case "check_for_update":
+      return {
+        currentVersion: "0.2.0",
+        latestVersion: "0.2.0",
+        available: false,
+        releaseUrl: "https://github.com/Manixpcshot/Voltex/releases/latest",
+        notes: null,
+        canSelfInstall: false,
+        installerSize: 0,
+      } satisfies UpdateInfo as unknown as T;
+    case "install_update":
+    case "open_release_page":
+      return undefined as unknown as T;
     case "list_versions":
       return fakeVersions() as unknown as T;
     case "get_version_detail":

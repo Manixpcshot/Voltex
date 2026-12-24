@@ -17,6 +17,7 @@ use crate::minecraft::manifest;
 use crate::minecraft::manifest::{ManifestSnapshot, VersionSummary};
 use crate::minecraft::version::VersionDetail;
 use crate::paths;
+use crate::updater;
 use crate::proc::command;
 use crate::settings::{self, Settings};
 use crate::system::{self, SystemInfo};
@@ -334,6 +335,21 @@ pub fn open_config_dir() -> Result<String> {
     std::fs::create_dir_all(&dir).ok();
     open_in_file_manager(&dir)?;
     Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn check_for_update(state: State<'_, AppState>) -> Result<updater::UpdateInfo> {
+    updater::check(&state.client).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    updater::install(app, &state.client).await
+}
+
+#[tauri::command]
+pub fn open_release_page() -> Result<()> {
+    open_in_file_manager(std::path::Path::new(updater::RELEASES_PAGE))
 }
 
 fn open_in_file_manager(path: &std::path::Path) -> Result<()> {

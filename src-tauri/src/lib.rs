@@ -13,6 +13,7 @@ mod paths;
 mod proc;
 mod settings;
 mod system;
+mod updater;
 
 use commands::AppState;
 
@@ -34,6 +35,9 @@ pub fn run() {
             commands::get_java_requirement,
             commands::open_game_dir,
             commands::open_config_dir,
+            commands::check_for_update,
+            commands::install_update,
+            commands::open_release_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Voltex Launcher");
