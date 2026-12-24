@@ -24,8 +24,6 @@ use crate::net::{download_batch, fetch_bytes, fetch_json, DownloadJob};
 const FABRIC_META: &str = "https://meta.fabricmc.net/v2/versions/loader";
 const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/";
 const RELEASE_BASE: &str = "https://github.com/Manixpcshot/Voltex/releases/download";
-/// File name of the HUD jar as published on the release.
-const MOD_ASSET: &str = "voltex-hud-fabric-1.21.4.jar";
 /// File name of the HUD jar inside an instance's mods folder.
 const MOD_FILE: &str = "voltex-hud.jar";
 const MOD_MARKER: &str = ".voltex-version";
@@ -41,6 +39,8 @@ pub struct Spec {
     pub status: &'static str,
     /// Pinned Fabric API build for this base version.
     pub fabric_api: Option<&'static str>,
+    /// HUD jar name on the release (`v<app version>`).
+    pub mod_asset: &'static str,
 }
 
 const FABRIC_MODS: &[&str] = &["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"];
@@ -55,14 +55,16 @@ pub const SPECS: &[Spec] = &[
         mods: FABRIC_MODS,
         status: "ready",
         fabric_api: Some("0.119.4+1.21.4"),
+        mod_asset: "voltex-hud-fabric-1.21.4.jar",
     },
     Spec {
         base: "1.20.1",
         loader: "fabric",
         loader_label: "Fabric",
         mods: FABRIC_MODS,
-        status: "planned",
-        fabric_api: None,
+        status: "ready",
+        fabric_api: Some("0.92.2+1.20.1"),
+        mod_asset: "voltex-hud-fabric-1.20.1.jar",
     },
     Spec {
         base: "1.8.9",
@@ -71,6 +73,7 @@ pub const SPECS: &[Spec] = &[
         mods: FORGE_MODS,
         status: "planned",
         fabric_api: None,
+        mod_asset: "voltex-hud-forge-1.8.9.jar",
     },
 ];
 
@@ -231,7 +234,7 @@ async fn ensure_mods(app: &AppHandle, client: &reqwest::Client, game_dir: &Path,
     let marker = mods_dir.join(MOD_MARKER);
     let current = std::fs::read_to_string(&marker).unwrap_or_default();
     if current.trim() != APP_VERSION || !mod_path.is_file() {
-        let url = format!("{RELEASE_BASE}/v{APP_VERSION}/{MOD_ASSET}");
+        let url = format!("{RELEASE_BASE}/v{APP_VERSION}/{}", spec.mod_asset);
         match fetch_bytes(client, &url).await {
             Ok(bytes) => {
                 std::fs::write(&mod_path, bytes)?;
