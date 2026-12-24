@@ -246,9 +246,19 @@ export function VersionsView({
                     <li key={mod}>{mod}</li>
                   ))}
                 </ul>
-                <button type="button" className="button button--sm" disabled>
-                  {t("exclusive.soon")}
-                </button>
+                {entry.status === "ready" ? (
+                  <button
+                    type="button"
+                    className="button button--sm button--primary"
+                    onClick={() => onInstall(entry.id)}
+                  >
+                    {t("exclusive.install")}
+                  </button>
+                ) : (
+                  <button type="button" className="button button--sm" disabled>
+                    {t("exclusive.soon")}
+                  </button>
+                )}
               </article>
             ))}
           </div>

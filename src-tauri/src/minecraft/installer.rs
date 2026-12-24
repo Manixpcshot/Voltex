@@ -401,7 +401,7 @@ fn is_native_library(name: &str) -> bool {
         .any(|extension| lower.ends_with(extension))
 }
 
-fn write_marker(game_dir: &Path, report: &InstallReport) -> Result<()> {
+pub fn write_marker(game_dir: &Path, report: &InstallReport) -> Result<()> {
     let marker = serde_json::json!({
         "launcher": "voltex",
         "versionId": report.version_id,

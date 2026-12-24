@@ -339,7 +339,7 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
           loader: "fabric",
           loaderLabel: "Fabric",
           mods: ["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"],
-          status: "planned",
+          status: "ready",
         },
       ] as unknown as T;
     case "stop_game":
