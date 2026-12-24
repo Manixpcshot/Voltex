@@ -91,7 +91,7 @@ export function Sidebar({
         </div>
         <div className="sidebar__version">
           <span>v{appVersion}</span>
-          <span>Phase 1</span>
+          <span>Phase 2</span>
         </div>
       </div>
     </aside>

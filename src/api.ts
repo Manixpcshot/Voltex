@@ -76,7 +76,16 @@ export interface Settings {
   lastVersion: string | null;
   showSnapshots: boolean;
   closeLauncherOnStart: boolean;
+  playerName: string;
 }
+
+export interface GameState {
+  running: boolean;
+  exitCode: number | null;
+  versionId: string;
+}
+
+export const GAME_EVENT = "voltex://game";
 
 export interface SystemInfo {
   totalMemoryMb: number;
@@ -178,6 +187,7 @@ export const api = {
   checkForUpdate: () => call<UpdateInfo>("check_for_update"),
   installUpdate: () => call<void>("install_update"),
   openReleasePage: () => call<void>("open_release_page"),
+  launchGame: (versionId: string) => call<void>("launch_game", { versionId }),
   openGameDir: () => call<string>("open_game_dir"),
   openConfigDir: () => call<string>("open_config_dir"),
 };
@@ -194,6 +204,13 @@ export function onUpdateProgress(handler: (payload: UpdateProgress) => void): Pr
     return Promise.resolve(() => undefined);
   }
   return listen<UpdateProgress>(UPDATE_EVENT, (event) => handler(event.payload));
+}
+
+export function onGameState(handler: (payload: GameState) => void): Promise<UnlistenFn> {
+  if (!isTauri()) {
+    return Promise.resolve(() => undefined);
+  }
+  return listen<GameState>(GAME_EVENT, (event) => handler(event.payload));
 }
 
 export function onLog(handler: (payload: LogEvent) => void): Promise<UnlistenFn> {

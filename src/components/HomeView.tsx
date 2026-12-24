@@ -20,6 +20,7 @@ interface HomeViewProps {
   progress: ProgressEvent | null;
   onInstall: () => void;
   onPlay: () => void;
+  gameRunning: boolean;
   onCancel: () => void;
   onOpenFolder: () => void;
 }
@@ -37,6 +38,7 @@ export function HomeView({
   progress,
   onInstall,
   onPlay,
+  gameRunning,
   onCancel,
   onOpenFolder,
 }: HomeViewProps) {
@@ -52,9 +54,11 @@ export function HomeView({
 
   const buttonLabel = installing
     ? t("home.installing")
-    : isInstalled
-      ? t("home.play")
-      : t("home.install");
+    : gameRunning
+      ? t("home.running")
+      : isInstalled
+        ? t("home.play")
+        : t("home.install");
 
   return (
     <>
@@ -70,7 +74,7 @@ export function HomeView({
               type="button"
               className={`play-button${installing ? " play-button--busy" : ""}`}
               onClick={isInstalled ? onPlay : onInstall}
-              disabled={installing || !selectedVersion}
+              disabled={installing || gameRunning || !selectedVersion}
             >
               <span className="play-button__label">
                 {buttonLabel}

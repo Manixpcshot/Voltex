@@ -4,6 +4,7 @@ import {
   api,
   isBrowserPreview,
   onLog,
+  onGameState,
   onProgress,
   type AppInfo,
   type InstalledVersion,
@@ -47,6 +48,7 @@ export default function App() {
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const autoUpdateStarted = useRef(false);
+  const [gameRunning, setGameRunning] = useState(false);
   const [installed, setInstalled] = useState<InstalledVersion[]>([]);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
@@ -353,6 +355,34 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onGameState((payload) => {
+      setGameRunning(payload.running);
+      if (!payload.running) {
+        showNotice(
+          payload.exitCode === 0 || payload.exitCode === null ? "ok" : "error",
+          `Minecraft ${payload.versionId} · ${payload.exitCode ?? "?"}`,
+        );
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, [showNotice]);
+
+  const startGame = useCallback(async () => {
+    if (!selectedVersion || gameRunning) return;
+    try {
+      await api.launchGame(selectedVersion);
+      setGameRunning(true);
+      showNotice("ok", `${selectedVersion} · ${t("home.launching")}`);
+    } catch (error) {
+      pushLog("error", String(error));
+      showNotice("error", String(error));
+    }
+  }, [selectedVersion, gameRunning, pushLog, showNotice, t]);
+
   const openReleasePage = useCallback(async () => {
     try {
       await api.openReleasePage();
@@ -499,9 +529,8 @@ export default function App() {
                   cancelling={cancelling}
                   progress={progress}
                   onInstall={() => void startInstall()}
-                  onPlay={() =>
-                    showNotice("ok", t("home.playNotReady"))
-                  }
+                  onPlay={() => void startGame()}
+                  gameRunning={gameRunning}
                   onCancel={() => void cancelInstall()}
                   onOpenFolder={() => void openGameDir()}
                 />

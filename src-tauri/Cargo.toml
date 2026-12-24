@@ -1,6 +1,6 @@
 [package]
 name = "voltex-launcher"
-version = "0.2.3"
+version = "0.3.0"
 description = "Voltex Launcher - an unofficial Minecraft launcher"
 authors = ["Voltex Launcher contributors"]
 edition = "2021"
@@ -28,6 +28,8 @@ reqwest = { version = "0.12", default-features = false, features = [
 tokio = { version = "1", features = ["rt", "fs", "io-util", "time", "sync", "macros"] }
 futures-util = "0.3"
 sha1 = "0.10"
+sha2 = "0.10"
+md5 = "0.7"
 hex = "0.4"
 thiserror = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
