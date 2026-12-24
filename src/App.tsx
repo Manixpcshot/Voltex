@@ -89,14 +89,26 @@ export default function App() {
         setAppInfo(loadedInfo);
         setSelectedVersion(loadedSettings.lastVersion ?? "");
 
-        const [loadedVersions, loadedInstalled] = await Promise.all([
-          api.listVersions(),
-          api.getInstalledVersions(),
-        ]);
-        if (cancelled) return;
-        setVersions(loadedVersions);
-        setInstalled(loadedInstalled);
-        setSelectedVersion((current) => current || loadedVersions.latestRelease);
+        // A missing network connection must not lock the whole launcher: the
+        // version list is retried from the UI, everything else keeps working.
+        try {
+          const loadedVersions = await api.listVersions();
+          if (cancelled) return;
+          setVersions(loadedVersions);
+          setSelectedVersion((current) => current || loadedVersions.latestRelease);
+        } catch (error) {
+          if (!cancelled) {
+            pushLog("error", String(error));
+            showNotice("error", translate(loadedSettings.language, "common.error"));
+          }
+        }
+
+        try {
+          const loadedInstalled = await api.getInstalledVersions();
+          if (!cancelled) setInstalled(loadedInstalled);
+        } catch (error) {
+          if (!cancelled) pushLog("warn", String(error));
+        }
       } catch (error) {
         if (!cancelled) {
           setFatal(String(error));
@@ -106,6 +118,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // -------------------------------------------------------------------- events
