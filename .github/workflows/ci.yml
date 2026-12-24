@@ -60,9 +60,38 @@ jobs:
         run: npx vite build
 
       - name: cargo check
+        id: check
         working-directory: src-tauri
-        run: cargo check --all-targets
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo check --all-targets --message-format=short 2>&1 | tee ../cargo-check.log
 
       - name: cargo test
+        id: test
         working-directory: src-tauri
-        run: cargo test --lib
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --lib 2>&1 | tee ../cargo-test.log
+
+      # The job log itself is not always reachable from every environment, so on
+      # failure the compiler output is published as an issue for easy reading.
+      - name: Publish diagnostics
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Workflow: $GITHUB_RUN_ID (${{ matrix.os }})"
+            echo '```'
+            tail -n 220 cargo-check.log 2>/dev/null || echo "no check log"
+            echo '```'
+            echo '```'
+            tail -n 120 cargo-test.log 2>/dev/null || echo "no test log"
+            echo '```'
+          } > diagnostics.md
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "CI diagnostics: ${{ matrix.os }} #$GITHUB_RUN_ID" \
+            --body-file diagnostics.md || true
