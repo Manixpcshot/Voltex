@@ -6,6 +6,7 @@
 mod accounts;
 mod commands;
 mod error;
+mod exclusive;
 mod events;
 mod java;
 mod java_runtime;
@@ -48,6 +49,7 @@ pub fn run() {
             commands::remove_account,
             commands::stop_game,
             commands::get_playtime,
+            exclusive::list_exclusive_versions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Voltex Launcher");

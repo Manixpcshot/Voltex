@@ -4,9 +4,10 @@ import type { InstalledVersion, VersionSummary, VersionsResponse } from "../api"
 import { formatDate } from "../format";
 import { useI18n } from "../language";
 import type { TranslationKey } from "../i18n";
+import type { ExclusiveVersion } from "../api";
 import { IconDownload, IconRefresh, IconSearch } from "./Icons";
 
-type Filter = "release" | "snapshot" | "beta" | "alpha";
+type Filter = "release" | "snapshot" | "beta" | "alpha" | "exclusive";
 
 /** How many rows are rendered at once; the rest is revealed by "Show more". */
 const PAGE_SIZE = 60;
@@ -21,6 +22,7 @@ interface VersionsViewProps {
   onRefresh: () => void;
   installing: boolean;
   loading: boolean;
+  exclusive: ExclusiveVersion[];
 }
 
 function matchesFilter(version: VersionSummary, filter: Filter): boolean {
@@ -33,6 +35,8 @@ function matchesFilter(version: VersionSummary, filter: Filter): boolean {
       return version.kind === "old_beta";
     case "alpha":
       return version.kind === "old_alpha";
+    case "exclusive":
+      return false;
   }
 }
 
@@ -59,6 +63,7 @@ export function VersionsView({
   onRefresh,
   installing,
   loading,
+  exclusive,
 }: VersionsViewProps) {
   const { t, language } = useI18n();
   const [filter, setFilter] = useState<Filter>("release");
@@ -86,14 +91,16 @@ export function VersionsView({
       snapshot: list.filter((v) => matchesFilter(v, "snapshot")).length,
       beta: list.filter((v) => matchesFilter(v, "beta")).length,
       alpha: list.filter((v) => matchesFilter(v, "alpha")).length,
+      exclusive: exclusive.length,
     };
-  }, [versions]);
+  }, [versions, exclusive]);
 
   const filters: Array<{ key: Filter; label: string }> = [
     { key: "release", label: t("versions.filter.release") },
     { key: "snapshot", label: t("versions.filter.snapshot") },
     { key: "beta", label: t("versions.filter.beta") },
     { key: "alpha", label: t("versions.filter.alpha") },
+    { key: "exclusive", label: t("versions.filter.exclusive") },
   ];
 
   const changeFilter = (next: Filter) => {
@@ -221,7 +228,32 @@ export function VersionsView({
 
       {/* ----------------------------------------------------- list */}
       <section className="card">
-        {versions ? (
+        {filter === "exclusive" ? (
+          <div className="exclusive-grid">
+            {exclusive.length === 0 ? <div className="empty">{t("versions.empty")}</div> : null}
+            {exclusive.map((entry) => (
+              <article key={entry.id} className="exclusive-card">
+                <div className="exclusive-card__head">
+                  <span className="badge badge--accent">{entry.loaderLabel}</span>
+                  <span className="badge badge--muted num">
+                    {t("exclusive.base", { version: entry.baseVersion })}
+                  </span>
+                </div>
+                <h3 className="exclusive-card__title num">{entry.id}</h3>
+                <span className="field__hint">{t("exclusive.hint")}</span>
+                <ul className="exclusive-card__mods">
+                  {entry.mods.map((mod) => (
+                    <li key={mod}>{mod}</li>
+                  ))}
+                </ul>
+                <button type="button" className="button button--sm" disabled>
+                  {t("exclusive.soon")}
+                </button>
+              </article>
+            ))}
+          </div>
+        ) : null}
+        {filter !== "exclusive" && versions ? (
           <div className="versions-diag num">
             {t("versions.diag", {
               total: versions.versions.length,
@@ -230,7 +262,7 @@ export function VersionsView({
             })}
           </div>
         ) : null}
-        {!versions && error ? (
+        {filter === "exclusive" ? null : !versions && error ? (
           <div className="empty versions-error">
             <strong>{t("versions.loadError")}</strong>
             <span className="versions-error__detail num">{error}</span>

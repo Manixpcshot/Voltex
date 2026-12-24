@@ -107,6 +107,16 @@ export interface VersionPlaytime {
   lastPlayed: number;
 }
 
+/** A curated build: vanilla base + Fabric + Voltex mod. */
+export interface ExclusiveVersion {
+  id: string;
+  baseVersion: string;
+  loader: string;
+  loaderLabel: string;
+  mods: string[];
+  status: string;
+}
+
 export type PlaytimeMap = Record<string, VersionPlaytime>;
 
 export const GAME_EVENT = "voltex://game";
@@ -213,6 +223,7 @@ export const api = {
   openReleasePage: () => call<void>("open_release_page"),
   launchGame: (versionId: string) => call<void>("launch_game", { versionId }),
   stopGame: () => call<void>("stop_game"),
+  listExclusiveVersions: () => call<ExclusiveVersion[]>("list_exclusive_versions"),
   getPlaytime: () => call<PlaytimeMap>("get_playtime"),
   listAccounts: () => call<AccountStore>("list_accounts"),
   addAccount: (name: string) => call<AccountStore>("add_account", { name }),

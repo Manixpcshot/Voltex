@@ -7,6 +7,7 @@ import {
   onGameState,
   onProgress,
   type AccountStore,
+  type ExclusiveVersion,
   type PlaytimeMap,
   type AppInfo,
   type InstalledVersion,
@@ -23,6 +24,7 @@ import {
 import { AboutView } from "./components/AboutView";
 import { AccountsView } from "./components/AccountsView";
 import { HomeView } from "./components/HomeView";
+import { SplashScreen } from "./components/SplashScreen";
 import { IconAlert, IconClose, IconFolder, IconRefresh } from "./components/Icons";
 import { LogConsole, type LogEntry } from "./components/LogConsole";
 import { Logo } from "./components/Logo";
@@ -54,6 +56,7 @@ export default function App() {
   const [gameRunning, setGameRunning] = useState(false);
   const [gameStartedAt, setGameStartedAt] = useState<number | null>(null);
   const [playtime, setPlaytime] = useState<PlaytimeMap>({});
+  const [exclusive, setExclusive] = useState<ExclusiveVersion[]>([]);
   const [accounts, setAccounts] = useState<AccountStore | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
   const [installed, setInstalled] = useState<InstalledVersion[]>([]);
@@ -127,6 +130,7 @@ export default function App() {
         try {
           setAccounts(await api.listAccounts());
           setPlaytime(await api.getPlaytime());
+          setExclusive(await api.listExclusiveVersions());
         } catch (error) {
           if (!cancelled) pushLog("warn", String(error));
         }
@@ -520,15 +524,7 @@ export default function App() {
 
   if (!settings || !system) {
     return (
-      <div className="shell" style={{ gridTemplateColumns: "1fr", placeItems: "center" }}>
-        <div style={{ display: "grid", placeItems: "center", gap: 16 }}>
-          <Logo size={84} id="splash" />
-          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--muted)" }}>
-            <span className="spinner" />
-            {t("common.loading")}
-          </div>
-        </div>
-      </div>
+      <SplashScreen label={t("common.loading")} />
     );
   }
 
@@ -628,6 +624,7 @@ export default function App() {
                 onRefresh={() => void refreshVersions()}
                 installing={installing}
                 loading={loadingVersions}
+                exclusive={exclusive}
               />
             ) : null}
 
