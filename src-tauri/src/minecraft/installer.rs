@@ -13,13 +13,11 @@ use tauri::AppHandle;
 use crate::error::{IoContext, LauncherError, Result};
 use crate::events::{log, Progress};
 use crate::minecraft::assets::{object_relative_path, object_url, AssetIndex};
-use crate::minecraft::manifest::{
-    VersionManifest, VersionSummary, MAVEN_BASE, VERSION_MANIFEST_URL,
-};
+use crate::minecraft::manifest::{self, VersionManifest, VersionSummary, MAVEN_BASE};
 use crate::minecraft::version::{
     maven_path_from_name, rules_allow, RuleContext, VersionJson,
 };
-use crate::net::{download_batch, fetch_bytes, fetch_json, sha1_hex, DownloadJob};
+use crate::net::{download_batch, fetch_bytes, sha1_hex, DownloadJob};
 
 const STAGE_TOTAL: u32 = 6;
 
@@ -46,7 +44,8 @@ pub struct InstallRequest<'a> {
 }
 
 pub async fn fetch_manifest(client: &reqwest::Client) -> Result<VersionManifest> {
-    fetch_json(client, VERSION_MANIFEST_URL).await
+    let cache = crate::paths::config_dir().ok().map(|dir| dir.join("manifest_cache.json"));
+    Ok(manifest::load(client, cache.as_deref()).await?.manifest)
 }
 
 pub fn version_json_path(game_dir: &Path, version_id: &str) -> PathBuf {

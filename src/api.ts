@@ -24,7 +24,31 @@ export interface VersionsResponse {
   latestRelease: string;
   latestSnapshot: string;
   versions: VersionSummary[];
+  /** Where the list came from: the official host, a mirror, or the offline cache. */
+  source: "official" | "mirror" | "cache";
+  /** Unix seconds when the manifest was downloaded (or cached). */
+  fetchedAt: number;
+  notice: string | null;
 }
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  available: boolean;
+  releaseUrl: string;
+  notes: string | null;
+  canSelfInstall: boolean;
+  installerSize: number;
+}
+
+export interface UpdateProgress {
+  /** `downloading`, `installing` or `error`. */
+  phase: string;
+  percent: number;
+  message: string;
+}
+
+export const UPDATE_EVENT = "voltex://update";
 
 export interface VersionDetail {
   id: string;
@@ -151,6 +175,9 @@ export const api = {
     call<JavaInstallation[]>("detect_java", { requiredMajor }),
   getJavaRequirement: (versionId: string) =>
     call<number>("get_java_requirement", { versionId }),
+  checkForUpdate: () => call<UpdateInfo>("check_for_update"),
+  installUpdate: () => call<void>("install_update"),
+  openReleasePage: () => call<void>("open_release_page"),
   openGameDir: () => call<string>("open_game_dir"),
   openConfigDir: () => call<string>("open_config_dir"),
 };
@@ -160,6 +187,13 @@ export function onProgress(handler: (payload: ProgressEvent) => void): Promise<U
     return Promise.resolve(demo.onProgress(handler));
   }
   return listen<ProgressEvent>(PROGRESS_EVENT, (event) => handler(event.payload));
+}
+
+export function onUpdateProgress(handler: (payload: UpdateProgress) => void): Promise<UnlistenFn> {
+  if (!isTauri()) {
+    return Promise.resolve(() => undefined);
+  }
+  return listen<UpdateProgress>(UPDATE_EVENT, (event) => handler(event.payload));
 }
 
 export function onLog(handler: (payload: LogEvent) => void): Promise<UnlistenFn> {

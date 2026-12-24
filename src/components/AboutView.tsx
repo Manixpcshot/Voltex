@@ -1,15 +1,42 @@
-import type { AppInfo, SystemInfo } from "../api";
+import type { AppInfo, SystemInfo, UpdateInfo, UpdateProgress } from "../api";
 import { useI18n } from "../language";
-import { IconAlert } from "./Icons";
+import { IconAlert, IconDownload, IconRefresh } from "./Icons";
 import { BrandLockup } from "./Logo";
 
 interface AboutViewProps {
   appInfo: AppInfo | null;
   system: SystemInfo;
+  update: UpdateInfo | null;
+  updateChecking: boolean;
+  updateBusy: boolean;
+  updateProgress: UpdateProgress | null;
+  updateError: string | null;
+  onCheckUpdate: () => void;
+  onInstallUpdate: () => void;
+  onOpenRelease: () => void;
 }
 
-export function AboutView({ appInfo, system }: AboutViewProps) {
+export function AboutView({
+  appInfo,
+  system,
+  update,
+  updateChecking,
+  updateBusy,
+  updateProgress,
+  updateError,
+  onCheckUpdate,
+  onInstallUpdate,
+  onOpenRelease,
+}: AboutViewProps) {
   const { t } = useI18n();
+
+  let updateText: string | null = null;
+  if (updateChecking) updateText = t("update.checking");
+  else if (updateError) updateText = `${t("update.error")}: ${updateError}`;
+  else if (update?.available) updateText = t("update.available", { version: update.latestVersion });
+  else if (update) updateText = t("update.upToDate");
+
+  const percent = Math.round(updateProgress?.percent ?? 0);
 
   return (
     <>
@@ -42,6 +69,41 @@ export function AboutView({ appInfo, system }: AboutViewProps) {
             <span className="about-tile__label">{t("about.license")}</span>
             <span className="about-tile__value">MIT</span>
           </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card__head">
+          <span className="card__title">{t("update.title")}</span>
+        </div>
+        <p className="card__hint">
+          {t("update.current", { version: update?.currentVersion ?? appInfo?.version ?? "" })}
+        </p>
+        {updateText ? <p className="card__hint">{updateText}</p> : null}
+        {update?.available && !update.canSelfInstall ? (
+          <p className="card__hint">{t("update.portable")}</p>
+        ) : null}
+        {updateBusy && updateProgress ? (
+          <div className="update-bar" aria-label={t("update.downloading", { percent })}>
+            <div className="update-bar__fill" style={{ width: `${percent}%` }} />
+          </div>
+        ) : null}
+        <div className="toolbar">
+          <button type="button" className="button button--sm" onClick={onCheckUpdate} disabled={updateChecking || updateBusy}>
+            {updateChecking ? <span className="spinner" /> : <IconRefresh size={14} />}
+            {t("update.check")}
+          </button>
+          {update?.available && update.canSelfInstall ? (
+            <button type="button" className="button button--sm button--primary" onClick={onInstallUpdate} disabled={updateBusy}>
+              <IconDownload size={14} />
+              {t("update.install")}
+            </button>
+          ) : null}
+          {update?.available ? (
+            <button type="button" className="button button--sm" onClick={onOpenRelease}>
+              {t("update.openRelease")}
+            </button>
+          ) : null}
         </div>
       </section>
 

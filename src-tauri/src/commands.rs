@@ -13,9 +13,11 @@ use crate::events::log;
 use crate::java::{self, JavaInstallation};
 use crate::minecraft::assets::AssetIndex;
 use crate::minecraft::installer::{self, InstallReport, InstalledVersion};
-use crate::minecraft::manifest::{VersionManifest, VersionSummary};
+use crate::minecraft::manifest;
+use crate::minecraft::manifest::{ManifestSnapshot, VersionSummary};
 use crate::minecraft::version::VersionDetail;
 use crate::paths;
+use crate::updater;
 use crate::proc::command;
 use crate::settings::{self, Settings};
 use crate::system::{self, SystemInfo};
@@ -27,7 +29,7 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub installing: Arc<AtomicBool>,
     pub cancel: Arc<AtomicBool>,
-    manifest: Mutex<Option<(Instant, VersionManifest)>>,
+    manifest: Mutex<Option<(Instant, ManifestSnapshot)>>,
 }
 
 impl AppState {
@@ -48,7 +50,7 @@ impl AppState {
         }
     }
 
-    fn cached_manifest(&self) -> Option<VersionManifest> {
+    fn cached_manifest(&self) -> Option<ManifestSnapshot> {
         let guard = match self.manifest.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
@@ -61,7 +63,7 @@ impl AppState {
         }
     }
 
-    fn store_manifest(&self, manifest: VersionManifest) {
+    fn store_manifest(&self, manifest: ManifestSnapshot) {
         let mut guard = match self.manifest.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
@@ -82,6 +84,10 @@ pub struct VersionsResponse {
     pub latest_release: String,
     pub latest_snapshot: String,
     pub versions: Vec<VersionSummary>,
+    /// `official`, `mirror` or `cache`.
+    pub source: String,
+    pub fetched_at: u64,
+    pub notice: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -137,24 +143,26 @@ pub async fn list_versions(
     state: State<'_, AppState>,
     force_refresh: Option<bool>,
 ) -> Result<VersionsResponse> {
-    let manifest = if force_refresh.unwrap_or(false) {
-        None
-    } else {
-        state.cached_manifest()
-    };
-    let manifest = match manifest {
-        Some(manifest) => manifest,
-        None => {
-            let manifest = installer::fetch_manifest(&state.client).await?;
-            state.store_manifest(manifest.clone());
-            manifest
+    if !force_refresh.unwrap_or(false) {
+        if let Some(snapshot) = state.cached_manifest() {
+            return Ok(versions_response(snapshot));
         }
-    };
-    Ok(VersionsResponse {
-        latest_release: manifest.latest.release.clone(),
-        latest_snapshot: manifest.latest.snapshot.clone(),
-        versions: manifest.versions.clone(),
-    })
+    }
+    let cache_file = paths::config_dir()?.join("manifest_cache.json");
+    let snapshot = manifest::load(&state.client, Some(&cache_file)).await?;
+    state.store_manifest(snapshot.clone());
+    Ok(versions_response(snapshot))
+}
+
+fn versions_response(snapshot: ManifestSnapshot) -> VersionsResponse {
+    VersionsResponse {
+        latest_release: snapshot.manifest.latest.release,
+        latest_snapshot: snapshot.manifest.latest.snapshot,
+        versions: snapshot.manifest.versions,
+        source: snapshot.source,
+        fetched_at: snapshot.fetched_at,
+        notice: snapshot.notice,
+    }
 }
 
 #[tauri::command]
@@ -327,6 +335,21 @@ pub fn open_config_dir() -> Result<String> {
     std::fs::create_dir_all(&dir).ok();
     open_in_file_manager(&dir)?;
     Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn check_for_update(state: State<'_, AppState>) -> Result<updater::UpdateInfo> {
+    updater::check(&state.client).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    updater::install(app, &state.client).await
+}
+
+#[tauri::command]
+pub fn open_release_page() -> Result<()> {
+    open_in_file_manager(std::path::Path::new(updater::RELEASES_PAGE))
 }
 
 fn open_in_file_manager(path: &std::path::Path) -> Result<()> {

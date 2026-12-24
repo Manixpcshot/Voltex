@@ -12,7 +12,10 @@ import {
   type Settings,
   type SystemInfo,
   type VersionDetail,
+  type UpdateInfo,
+  type UpdateProgress,
   type VersionsResponse,
+  onUpdateProgress,
 } from "./api";
 import { AboutView } from "./components/AboutView";
 import { HomeView } from "./components/HomeView";
@@ -37,6 +40,13 @@ export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [versions, setVersions] = useState<VersionsResponse | null>(null);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const autoUpdateStarted = useRef(false);
   const [installed, setInstalled] = useState<InstalledVersion[]>([]);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
@@ -95,11 +105,36 @@ export default function App() {
           const loadedVersions = await api.listVersions();
           if (cancelled) return;
           setVersions(loadedVersions);
+          setVersionsError(null);
           setSelectedVersion((current) => current || loadedVersions.latestRelease);
         } catch (error) {
           if (!cancelled) {
+            setVersionsError(String(error));
             pushLog("error", String(error));
             showNotice("error", translate(loadedSettings.language, "common.error"));
+          }
+        }
+
+        // Updates: the launcher checks GitHub on start. An installed build
+        // updates itself and restarts; a portable build only gets a notice.
+        if (!autoUpdateStarted.current) {
+          autoUpdateStarted.current = true;
+          try {
+            const info = await api.checkForUpdate();
+            if (cancelled) return;
+            setUpdate(info);
+            if (info.available && info.canSelfInstall) {
+              showNotice("ok", translate(loadedSettings.language, "update.autoStart", { version: info.latestVersion }));
+              setUpdateBusy(true);
+              await api.installUpdate();
+            } else if (info.available) {
+              showNotice("ok", translate(loadedSettings.language, "update.available", { version: info.latestVersion }));
+            }
+          } catch (error) {
+            if (!cancelled) {
+              setUpdateBusy(false);
+              pushLog("warn", String(error));
+            }
           }
         }
 
@@ -281,13 +316,60 @@ export default function App() {
     [showNotice, t],
   );
 
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onUpdateProgress((payload) => {
+      setUpdateProgress(payload);
+      if (payload.phase === "error") {
+        setUpdateBusy(false);
+        setUpdateError(payload.message);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, []);
+
+  const checkUpdate = useCallback(async () => {
+    setUpdateChecking(true);
+    setUpdateError(null);
+    try {
+      setUpdate(await api.checkForUpdate());
+    } catch (error) {
+      setUpdateError(String(error));
+    } finally {
+      setUpdateChecking(false);
+    }
+  }, []);
+
+  const installUpdate = useCallback(async () => {
+    setUpdateBusy(true);
+    setUpdateError(null);
+    try {
+      await api.installUpdate();
+    } catch (error) {
+      setUpdateBusy(false);
+      setUpdateError(String(error));
+    }
+  }, []);
+
+  const openReleasePage = useCallback(async () => {
+    try {
+      await api.openReleasePage();
+    } catch (error) {
+      pushLog("error", String(error));
+    }
+  }, [pushLog]);
+
   const refreshVersions = useCallback(async () => {
     setLoadingVersions(true);
     try {
       const list = await api.listVersions(true);
       setVersions(list);
-      pushLog("info", `Version manifest refreshed (${list.versions.length} versions)`);
+      setVersionsError(null);
+      pushLog("info", `Version manifest refreshed (${list.versions.length} versions, source: ${list.source})`);
     } catch (error) {
+      setVersionsError(String(error));
       pushLog("error", String(error));
     } finally {
       setLoadingVersions(false);
@@ -427,6 +509,7 @@ export default function App() {
             {route === "versions" ? (
               <VersionsView
                 versions={versions}
+                error={versionsError}
                 installed={installed}
                 selectedVersion={selectedVersion}
                 onSelectVersion={setSelectedVersion}
@@ -451,7 +534,20 @@ export default function App() {
               />
             ) : null}
 
-            {route === "about" ? <AboutView appInfo={appInfo} system={system} /> : null}
+            {route === "about" ? (
+              <AboutView
+                appInfo={appInfo}
+                system={system}
+                update={update}
+                updateChecking={updateChecking}
+                updateBusy={updateBusy}
+                updateProgress={updateProgress}
+                updateError={updateError}
+                onCheckUpdate={() => void checkUpdate()}
+                onInstallUpdate={() => void installUpdate()}
+                onOpenRelease={() => void openReleasePage()}
+              />
+            ) : null}
           </div>
         </div>
 
