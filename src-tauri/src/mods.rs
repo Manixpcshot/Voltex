@@ -505,7 +505,7 @@ pub async fn install_mod(
     *slot = profile.clone();
     profiles::save(&store)?;
     if store.active_id.as_deref() == Some(profile_id.as_str()) {
-        profiles::sync_mods(&game_dir, &profile, &profiles::run_dir_for(&game_dir, &profile.version_id))?;
+        profiles::apply_to_run_dir(&game_dir, &store, Some(&profile), &profile.version_id)?;
     }
     Ok(profile)
 }
@@ -581,13 +581,17 @@ pub fn create_profile(
 pub fn delete_profile(state: State<'_, AppState>, profile_id: String) -> Result<ProfileStore> {
     let game_dir = game_dir(&state)?;
     let mut store = profiles::load();
-    let before = store.profiles.len();
-    store.profiles.retain(|profile| profile.id != profile_id);
-    if store.profiles.len() == before {
+    let Some(removed) = store.profiles.iter().find(|p| p.id == profile_id).cloned() else {
         return Err(LauncherError::NotFound(format!("profile {profile_id} does not exist")));
+    };
+    // Take its jars out of the game folder first, if they are there.
+    for installed in &removed.mods {
+        profiles::remove_jar(&game_dir, &removed, &installed.file_name);
     }
+    store.profiles.retain(|profile| profile.id != profile_id);
     if store.active_id.as_deref() == Some(profile_id.as_str()) {
         store.active_id = None;
+        profiles::apply_to_run_dir(&game_dir, &store, None, &removed.version_id)?;
     }
     let _ = std::fs::remove_dir_all(game_dir.join("profiles").join(&profile_id));
     profiles::save(&store)?;
@@ -600,9 +604,22 @@ pub fn delete_profile(state: State<'_, AppState>, profile_id: String) -> Result<
 pub fn set_active_profile(state: State<'_, AppState>, profile_id: Option<String>) -> Result<ProfileStore> {
     let game_dir = game_dir(&state)?;
     let mut store = profiles::load();
-    if let Some(id) = &profile_id {
-        let profile = load_profile(&store, id)?;
-        profiles::sync_mods(&game_dir, &profile, &profiles::run_dir_for(&game_dir, &profile.version_id))?;
+    let next = match &profile_id {
+        Some(id) => Some(load_profile(&store, id)?),
+        None => None,
+    };
+    // The profile that was in use before: clear its jars if the game folder changes.
+    let previous = store
+        .active_id
+        .as_deref()
+        .and_then(|id| store.profiles.iter().find(|p| p.id == id).cloned());
+    if let Some(prev) = &previous {
+        if next.as_ref().map_or(true, |n| n.version_id != prev.version_id) {
+            profiles::apply_to_run_dir(&game_dir, &store, None, &prev.version_id)?;
+        }
+    }
+    if let Some(profile) = &next {
+        profiles::apply_to_run_dir(&game_dir, &store, Some(profile), &profile.version_id)?;
     }
     store.active_id = profile_id;
     profiles::save(&store)?;
@@ -622,5 +639,5 @@ pub fn apply_active_profile(game_dir: &Path, version_id: &str) -> Result<usize> 
     if profile.version_id != version_id {
         return Ok(0);
     }
-    profiles::sync_mods(game_dir, profile, &profiles::run_dir_for(game_dir, version_id))
+    profiles::apply_to_run_dir(game_dir, &store, Some(profile), version_id)
 }
