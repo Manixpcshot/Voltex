@@ -305,10 +305,26 @@ async fn run_install(app: &AppHandle, state: &State<'_, AppState>, version_id: &
 
     let concurrency = settings.download_concurrency as usize;
     let (report, saved_id) = match crate::exclusive::find(version_id) {
-        Some(spec) => (
-            crate::exclusive::install(app, &state.client, &game_dir, spec, concurrency, &state.cancel).await?,
-            crate::exclusive::spec_id(spec),
-        ),
+        Some(spec) => {
+            // Forge's installer runs on Java 8.
+            let java = match spec.forge_build {
+                Some(_) => Some(resolve_java(app, &state.client, settings.java_path.clone(), 8).await?),
+                None => None,
+            };
+            (
+                crate::exclusive::install(
+                    app,
+                    &state.client,
+                    &game_dir,
+                    spec,
+                    java.as_deref(),
+                    concurrency,
+                    &state.cancel,
+                )
+                .await?,
+                crate::exclusive::spec_id(spec),
+            )
+        }
         None => (
             installer::install(installer::InstallRequest {
                 client: &state.client,

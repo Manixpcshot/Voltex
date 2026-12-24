@@ -18,7 +18,7 @@ use crate::events::log;
 use crate::minecraft::installer::{self, InstallReport, InstallRequest};
 use crate::minecraft::launch;
 use crate::minecraft::version::maven_path_from_name;
-use crate::net::{download_batch, fetch_bytes, fetch_json, DownloadJob};
+use crate::net::{download_batch, fetch_bytes, fetch_json, sha1_hex, DownloadJob};
 
 const FABRIC_META: &str = "https://meta.fabricmc.net/v2/versions/loader";
 const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/";
@@ -40,6 +40,10 @@ pub struct Spec {
     pub fabric_api: Option<&'static str>,
     /// HUD jar name on the release (`v<app version>`).
     pub mod_asset: &'static str,
+    /// Forge installer build id, e.g. `1.8.9-11.15.1.2318-1.8.9`.
+    pub forge_build: Option<&'static str>,
+    /// SHA-1 of the Forge installer jar, checked before it runs.
+    pub forge_sha1: Option<&'static str>,
 }
 
 const FABRIC_MODS: &[&str] = &["Fabric API", "Voltex HUD (FPS · CPS · WASD · Right Shift)"];
@@ -55,6 +59,8 @@ pub const SPECS: &[Spec] = &[
         status: "ready",
         fabric_api: Some("0.119.4+1.21.4"),
         mod_asset: "voltex-hud-fabric-1.21.4.jar",
+        forge_build: None,
+        forge_sha1: None,
     },
     Spec {
         base: "1.20.1",
@@ -64,15 +70,19 @@ pub const SPECS: &[Spec] = &[
         status: "ready",
         fabric_api: Some("0.92.2+1.20.1"),
         mod_asset: "voltex-hud-fabric-1.20.1.jar",
+        forge_build: None,
+        forge_sha1: None,
     },
     Spec {
         base: "1.8.9",
         loader: "forge",
         loader_label: "Forge",
         mods: FORGE_MODS,
-        status: "planned",
+        status: "ready",
         fabric_api: None,
         mod_asset: "voltex-hud-forge-1.8.9.jar",
+        forge_build: Some("1.8.9-11.15.1.2318-1.8.9"),
+        forge_sha1: Some("ec0293ff0776b8831f2ed90511bab76e635dda0c"),
     },
 ];
 
@@ -120,13 +130,14 @@ pub fn instance_dir(game_dir: &Path, id: &str) -> PathBuf {
     game_dir.join("instances").join(id)
 }
 
-/// Installs the vanilla base, adds the Fabric loader and its libraries, and
-/// prepares the instance folder with Fabric API and the HUD mod.
+/// Installs the vanilla base, then the loader (Fabric or Forge), and prepares
+/// the instance folder with the HUD mod. `java` (Java 8) is needed for Forge.
 pub async fn install(
     app: &AppHandle,
     client: &reqwest::Client,
     game_dir: &Path,
     spec: &Spec,
+    java: Option<&Path>,
     concurrency: usize,
     cancel: &AtomicBool,
 ) -> Result<InstallReport> {
@@ -143,33 +154,55 @@ pub async fn install(
         cancel,
     })
     .await?;
-
-    log(app, "info", format!("Adding Fabric loader to {id}"));
-    let loader = latest_fabric_loader(client, spec.base).await?;
-    let profile: Value = fetch_json(
-        client,
-        &format!("{FABRIC_META}/{}/{loader}/profile/json", spec.base),
-    )
-    .await?;
-
     let base_json = read_json(&installer::version_json_path(game_dir, spec.base))?;
-    let merged = merge_profile(&base_json, &profile, &id)?;
 
-    let version_dir = game_dir.join("versions").join(&id);
+    let profile = match spec.forge_build {
+        Some(build) => {
+            let java = java.ok_or_else(|| LauncherError::Other("Java 8 is needed to install Forge".into()))?;
+            install_forge_profile(app, client, game_dir, spec, build, java).await?
+        }
+        None => {
+            log(app, "info", format!("Adding Fabric loader to {id}"));
+            let loader = latest_fabric_loader(client, spec.base).await?;
+            fetch_json::<Value>(client, &format!("{FABRIC_META}/{}/{loader}/profile/json", spec.base)).await?
+        }
+    };
+    install_profile(app, client, game_dir, &id, &base_json, &profile, concurrency, cancel).await?;
+
+    ensure_mods(app, client, game_dir, spec).await?;
+
+    report.version_id = id;
+    installer::write_marker(game_dir, &report)?;
+    Ok(report)
+}
+
+/// Writes the merged version json, copies the client jar and natives under the
+/// build id, and downloads any loader library that is not on disk yet.
+async fn install_profile(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    game_dir: &Path,
+    id: &str,
+    base_json: &Value,
+    profile: &Value,
+    concurrency: usize,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let merged = merge_profile(base_json, profile, id)?;
+
+    let version_dir = game_dir.join("versions").join(id);
     std::fs::create_dir_all(&version_dir)?;
-    write_json(&installer::version_json_path(game_dir, &id), &merged)?;
-    std::fs::copy(
-        launch::client_jar_path(game_dir, spec.base),
-        launch::client_jar_path(game_dir, &id),
-    )?;
+    write_json(&installer::version_json_path(game_dir, id), &merged)?;
+    let base_id = base_json.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    std::fs::copy(launch::client_jar_path(game_dir, &base_id), launch::client_jar_path(game_dir, id))?;
 
     // Natives are looked up by version id, so the copy needs its own folder.
-    let base_natives = launch::natives_dir(game_dir, spec.base);
+    let base_natives = launch::natives_dir(game_dir, &base_id);
     if base_natives.is_dir() {
-        copy_dir(&base_natives, &launch::natives_dir(game_dir, &id))?;
+        copy_dir(&base_natives, &launch::natives_dir(game_dir, id))?;
     }
 
-    let jobs: Vec<DownloadJob> = fabric_libraries(&profile)
+    let jobs: Vec<DownloadJob> = fabric_libraries(profile)
         .into_iter()
         .filter_map(|(_name, path, url, sha1, size)| {
             let dest = game_dir.join("libraries").join(&path);
@@ -183,15 +216,92 @@ pub async fn install(
         })
         .collect();
     if !jobs.is_empty() {
-        log(app, "info", format!("Downloading {} Fabric libraries", jobs.len()));
+        log(app, "info", format!("Downloading {} loader libraries", jobs.len()));
         download_batch(client, jobs, concurrency, None, cancel).await?;
     }
+    Ok(())
+}
 
-    ensure_mods(app, client, game_dir, spec).await?;
+/// Downloads the pinned Forge installer, runs it headless into the game folder,
+/// and returns the version json it created for this base version.
+async fn install_forge_profile(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    game_dir: &Path,
+    spec: &Spec,
+    build: &str,
+    java: &Path,
+) -> Result<Value> {
+    let expected = spec.forge_sha1.unwrap_or_default();
+    let dir = game_dir.join("forge-installers");
+    std::fs::create_dir_all(&dir)?;
+    let jar = dir.join(format!("forge-{build}-installer.jar"));
+    let cached_ok = std::fs::read(&jar).map(|bytes| sha1_hex(&bytes) == expected).unwrap_or(false);
+    if !cached_ok {
+        let url = format!("https://maven.minecraftforge.net/net/minecraftforge/forge/{build}/forge-{build}-installer.jar");
+        log(app, "info", format!("Downloading the Forge {build} installer"));
+        let bytes = fetch_bytes(client, &url).await?;
+        let actual = sha1_hex(&bytes);
+        if actual != expected {
+            return Err(LauncherError::Checksum { path: url, expected: expected.to_string(), actual });
+        }
+        std::fs::write(&jar, &bytes)?;
+    }
 
-    report.version_id = id;
-    installer::write_marker(game_dir, &report)?;
-    Ok(report)
+    // The installer insists on a launcher_profiles.json; an empty one is enough.
+    let profiles = game_dir.join("launcher_profiles.json");
+    if !profiles.exists() {
+        std::fs::write(&profiles, r#"{"profiles":{}}"#)?;
+    }
+
+    log(app, "info", "Running the Forge installer. This can take a few minutes.");
+    let java_path = java.to_path_buf();
+    let jar_path = jar.clone();
+    let target = game_dir.to_path_buf();
+    let output = tauri::async_runtime::spawn_blocking(move || {
+        crate::proc::command(&java_path)
+            .arg("-jar")
+            .arg(&jar_path)
+            .arg("--installClient")
+            .arg(&target)
+            .current_dir(&target)
+            .output()
+    })
+    .await
+    .map_err(|err| LauncherError::Other(format!("the Forge installer did not run: {err}")))??;
+
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    for line in lines.iter().rev().take(12).rev() {
+        log(app, "info", line.to_string());
+    }
+    if !output.status.success() {
+        let last = lines.last().copied().unwrap_or("no output");
+        return Err(LauncherError::Other(format!(
+            "the Forge installer failed ({}): {last}",
+            output.status
+        )));
+    }
+
+    // Find the version json the installer wrote for this base version.
+    let base = spec.base;
+    for entry in std::fs::read_dir(game_dir.join("versions"))?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&format!("{base}-forge")) {
+            continue;
+        }
+        if let Ok(value) = read_json(&entry.path().join(format!("{name}.json"))) {
+            let inherits = value.get("inheritsFrom").and_then(Value::as_str);
+            if inherits == Some(base) || inherits.is_none() && value.get("minecraftArguments").is_some() {
+                return Ok(value);
+            }
+        }
+    }
+    Err(LauncherError::Other("the Forge installer did not create a version for this build".into()))
 }
 
 /// Makes sure the instance has the pinned Fabric API and a HUD jar of this
@@ -430,7 +540,13 @@ pub fn merge_profile(base: &Value, profile: &Value, id: &str) -> Result<Value> {
         }
         arguments[key] = json!(list);
     }
-    merged["arguments"] = arguments;
+    if base.get("arguments").is_some() || profile.get("arguments").is_some() {
+        merged["arguments"] = arguments;
+    }
+    // Forge 1.8.9 (and other legacy profiles) carry the full game argument string.
+    if let Some(legacy) = profile.get("minecraftArguments").and_then(Value::as_str) {
+        merged["minecraftArguments"] = json!(legacy);
+    }
 
     if let Some(object) = merged.as_object_mut() {
         object.remove("inheritsFrom");
