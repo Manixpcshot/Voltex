@@ -178,13 +178,17 @@ jobs:
             set -x
             TAG="${{ github.ref_name }}"
             echo "TAG=$TAG VERSION=${VERSION:-unset}"
-            gh auth status
             ls -la artifacts
+            # download-artifact preserves the folder layout of the uploaded
+            # globs, so collect files explicitly instead of uploading
+            # "artifacts/*" (which would include directories).
+            mapfile -t FILES < <(find artifacts -type f | sort)
+            printf 'uploading: %s\n' "${FILES[@]}"
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "Release $TAG already exists - uploading assets"
-              gh release upload "$TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
+              gh release upload "$TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
             else
-              gh release create "$TAG" artifacts/* \
+              gh release create "$TAG" "${FILES[@]}" \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "Voltex Launcher $VERSION" \
                 --notes-file notes.md \
