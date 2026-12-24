@@ -102,8 +102,8 @@ jobs:
             --title "CI diagnostics: ${{ matrix.os }} #$GITHUB_RUN_ID" \
             --body-file diagnostics.md || true
 
-  # Temporary housekeeping job: closes the diagnostic issues that earlier
-  # failing runs opened. Removed once the release pipeline is green.
+  # Keeps the issue tracker clean: the diagnostics issues opened by failing
+  # runs (see the `rust` job) are closed automatically on the next push.
   housekeeping:
     name: Close stale diagnostics
     if: github.event_name == 'push'
@@ -117,7 +117,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 50 \
-            --json number,title -q '.[] | select(.title | test("diagnostics|failure")) | .number' |
+            --json number,title -q '.[] | select(.title | test("^(CI diagnostics|Release publish failure)")) | .number' |
           while read -r number; do
             gh issue close "$number" --repo "$GITHUB_REPOSITORY" --reason completed || true
           done
