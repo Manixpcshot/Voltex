@@ -1,0 +1,40 @@
+//! Voltex Launcher core library.
+//!
+//! All Minecraft logic lives here (Rust); the React front end only renders what
+//! these commands return and listens to progress events.
+
+mod commands;
+mod error;
+mod events;
+mod java;
+mod minecraft;
+mod net;
+mod paths;
+mod proc;
+mod settings;
+mod system;
+
+use commands::AppState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::new())
+        .invoke_handler(tauri::generate_handler![
+            commands::get_settings,
+            commands::save_settings,
+            commands::get_system_info,
+            commands::get_app_info,
+            commands::list_versions,
+            commands::get_version_detail,
+            commands::get_installed_versions,
+            commands::install_version,
+            commands::cancel_install,
+            commands::detect_java,
+            commands::get_java_requirement,
+            commands::open_game_dir,
+            commands::open_config_dir,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Voltex Launcher");
+}
