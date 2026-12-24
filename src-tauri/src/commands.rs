@@ -447,7 +447,7 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
         "info",
         format!("Starting Minecraft {version_id} as {} with {}", settings.player_name, java.display()),
     );
-    let mut child = proc::command(&java)
+    let mut child = crate::proc::command(&java)
         .args(&argv)
         .current_dir(&game_dir)
         .stdout(std::process::Stdio::piped())
