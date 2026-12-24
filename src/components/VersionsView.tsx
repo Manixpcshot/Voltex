@@ -221,6 +221,15 @@ export function VersionsView({
 
       {/* ----------------------------------------------------- list */}
       <section className="card">
+        {versions ? (
+          <div className="versions-diag num">
+            {t("versions.diag", {
+              total: versions.versions.length,
+              filtered: matching.length,
+              shown: rows.length,
+            })}
+          </div>
+        ) : null}
         {!versions && error ? (
           <div className="empty versions-error">
             <strong>{t("versions.loadError")}</strong>
