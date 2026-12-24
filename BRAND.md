@@ -181,6 +181,12 @@ Everything respects `prefers-reduced-motion: reduce`.
   `inset-inline-start`). Never use `left` / `right` for layout.
 - Numbers and file sizes are converted to Persian digits for display only; the
   underlying values stay numeric.
+- Mixed numeric / technical strings (memory ranges, byte counts, version ids)
+  carry the `.num` helper (`direction: ltr; unicode-bidi: isolate`). Without it
+  the bidi algorithm reorders `512–4096 MB` into `4096–512 MB`.
+- Scroll containers use `display: flex; flex-direction: column`. Every direct
+  child needs `flex: 0 0 auto` (`app.css` does this for `.content > *`),
+  otherwise cards are shrunk to the viewport height and clipped.
 - Latin technical identifiers (version ids, file names, Java paths) keep the
   monospace stack and LTR direction — wrap them in `dir="ltr"` when they mix
   with Persian text.

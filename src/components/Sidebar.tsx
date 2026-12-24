@@ -57,7 +57,7 @@ export function Sidebar({
           onClick={() => onNavigate(item.route)}
         >
           <span className="nav-item__icon">{item.icon}</span>
-          <span>{item.label}</span>
+          <span className="nav-item__label">{item.label}</span>
           {item.badge ? <span className="nav-item__badge">{item.badge}</span> : null}
         </button>
       ))}
@@ -71,7 +71,7 @@ export function Sidebar({
           onClick={() => onNavigate(item.route)}
         >
           <span className="nav-item__icon">{item.icon}</span>
-          <span>{item.label}</span>
+          <span className="nav-item__label">{item.label}</span>
         </button>
       ))}
 
