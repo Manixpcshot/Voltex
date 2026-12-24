@@ -26,7 +26,11 @@ pub fn natives_dir(game_dir: &Path, version_id: &str) -> PathBuf {
 }
 
 pub struct LaunchOptions<'a> {
+    /// Shared game folder: libraries, assets, natives and versions.
     pub game_dir: &'a Path,
+    /// Folder the game runs from (`game_directory`). Exclusive builds use
+    /// their own instance folder here so their mods stay separate.
+    pub run_dir: &'a Path,
     pub player_name: &'a str,
     pub ram_min_mb: u32,
     pub ram_max_mb: u32,
@@ -134,7 +138,7 @@ pub fn build_arguments(
     let variables: HashMap<&str, String> = HashMap::from([
         ("auth_player_name", options.player_name.to_string()),
         ("version_name", version.id.clone()),
-        ("game_directory", game_dir.to_string_lossy().to_string()),
+        ("game_directory", options.run_dir.to_string_lossy().to_string()),
         ("assets_root", game_dir.join("assets").to_string_lossy().to_string()),
         ("assets_index_name", asset_index),
         ("auth_uuid", uuid),

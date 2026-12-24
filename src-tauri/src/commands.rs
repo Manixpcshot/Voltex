@@ -303,18 +303,28 @@ async fn run_install(app: &AppHandle, state: &State<'_, AppState>, version_id: &
     state.cancel.store(false, Ordering::SeqCst);
     log(app, "info", format!("Installing Minecraft {version_id} into {}", game_dir.display()));
 
-    let report = installer::install(installer::InstallRequest {
-        client: &state.client,
-        app,
-        game_dir: game_dir.clone(),
-        version_id: version_id.to_string(),
-        concurrency: settings.download_concurrency as usize,
-        cancel: &state.cancel,
-    })
-    .await?;
+    let concurrency = settings.download_concurrency as usize;
+    let (report, saved_id) = match crate::exclusive::find(version_id) {
+        Some(spec) => (
+            crate::exclusive::install(app, &state.client, &game_dir, spec, concurrency, &state.cancel).await?,
+            crate::exclusive::spec_id(spec),
+        ),
+        None => (
+            installer::install(installer::InstallRequest {
+                client: &state.client,
+                app,
+                game_dir: game_dir.clone(),
+                version_id: version_id.to_string(),
+                concurrency,
+                cancel: &state.cancel,
+            })
+            .await?,
+            version_id.to_string(),
+        ),
+    };
 
     let mut next = settings;
-    next.last_version = Some(version_id.to_string());
+    next.last_version = Some(saved_id);
     if let Ok(mut guard) = state.settings.lock() {
         *guard = next.clone();
     }
@@ -488,6 +498,17 @@ pub fn get_playtime() -> Result<crate::playtime::PlaytimeMap> {
 async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &str) -> Result<()> {
     let settings = state.settings_snapshot();
     let game_dir = settings.game_dir_path()?;
+    let run_dir = match crate::exclusive::find(version_id) {
+        Some(spec) => {
+            if !launch::client_jar_path(&game_dir, version_id).is_file() {
+                return Err(LauncherError::NotFound(format!(
+                    "{version_id} is not installed yet — download it in Versions first"
+                )));
+            }
+            crate::exclusive::prepare_instance(app, &state.client, &game_dir, spec).await?
+        }
+        None => game_dir.clone(),
+    };
     if !launch::client_jar_path(&game_dir, version_id).is_file() {
         return Err(LauncherError::NotFound(format!(
             "{version_id} is not installed yet — download it in Versions first"
@@ -507,6 +528,7 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
         &context,
         &launch::LaunchOptions {
             game_dir: &game_dir,
+            run_dir: &run_dir,
             player_name: &account.name,
             ram_min_mb: settings.ram_min_mb,
             ram_max_mb: settings.ram_max_mb,
@@ -514,7 +536,7 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
         },
     )?;
 
-    std::fs::create_dir_all(&game_dir).ok();
+    std::fs::create_dir_all(&run_dir).ok();
     log(
         app,
         "info",
@@ -522,7 +544,7 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
     );
     let mut child = crate::proc::command(&java)
         .args(&argv)
-        .current_dir(&game_dir)
+        .current_dir(&run_dir)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()

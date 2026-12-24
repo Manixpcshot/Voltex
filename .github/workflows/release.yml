@@ -3,6 +3,7 @@ name: Release
 # Every push of a `v*` tag produces a GitHub release with:
 #   Windows : NSIS setup (.exe), MSI installer, portable .zip
 #   Linux   : .deb, .AppImage
+#   Mod     : voltex-hud-fabric-1.21.4.jar (the HUD mod the launcher installs)
 on:
   push:
     tags: ["v*"]
@@ -111,9 +112,45 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
 
+  mod:
+    name: Voltex HUD mod (Fabric jar)
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: mods/voltex-fabric
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.12"
+      - name: Build mod
+        run: gradle build --no-daemon --stacktrace
+
+      - name: Pick the release jar
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mkdir -p dist-mod
+          # Loom also writes a -sources jar and a -dev jar; only the remapped
+          # jar is shipped. The launcher downloads it under a fixed name.
+          JAR="$(find mods/voltex-fabric/build/libs -maxdepth 1 -name 'voltex-hud-*.jar' ! -name '*-sources.jar' ! -name '*-dev.jar' | head -n 1)"
+          test -n "$JAR"
+          cp "$JAR" dist-mod/voltex-hud-fabric-1.21.4.jar
+          ls -la dist-mod
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voltex-hud-mod
+          if-no-files-found: error
+          path: dist-mod/voltex-hud-fabric-1.21.4.jar
+
   publish:
     name: Publish GitHub release
-    needs: [windows, linux]
+    needs: [windows, linux, mod]
     # Only a tag publishes; a manual dispatch just verifies that every bundle
     # still builds.
     if: github.ref_type == 'tag'
@@ -142,12 +179,12 @@ jobs:
           cat > notes.md <<'NOTES'
           Voltex Launcher {VERSION}
 
-          Phase 1 - install pipeline:
-          - official Mojang version manifest (version_manifest_v2.json)
-          - client jar, libraries, natives and asset objects, all SHA-1 verified
-          - live progress and log events streamed from Rust to the UI
-          - Java detection with a per-version compatibility check
-          - RAM allocation settings
+          Exclusive builds:
+          - Curated Fabric 1.21.4 build: Fabric loader, Fabric API and the
+            Voltex HUD mod, installed from this release
+          - Voltex HUD opens with Right Shift in-game: FPS, CPS and WASD
+            display plus HUD position
+          - the mod jar is refreshed by every launcher release
 
           Downloads
           ---------
@@ -156,6 +193,7 @@ jobs:
           - *_windows_portable.zip: portable Windows build, extract and run
           - *.deb: Debian/Ubuntu package
           - *.AppImage: portable Linux build
+          - voltex-hud-fabric-1.21.4.jar: Voltex HUD mod for Fabric 1.21.4
 
           Windows needs the Microsoft Edge WebView2 Runtime (preinstalled on
           Windows 11 and current Windows 10; the installer can bootstrap it).
@@ -205,7 +243,7 @@ jobs:
           set -euo pipefail
           COUNT=$(gh release view "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' || echo 0)
           echo "assets published: $COUNT"
-          test "$COUNT" -ge 4
+          test "$COUNT" -ge 6
 
       - name: Publish diagnostics
         if: failure()
