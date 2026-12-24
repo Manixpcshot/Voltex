@@ -1,0 +1,93 @@
+name: Voltex HUD mods
+
+# Builds every Voltex HUD mod jar. Runs on PRs and pushes that touch mods/,
+# and is called by release.yml so each release ships the jars.
+on:
+  push:
+    paths:
+      - "mods/**"
+      - ".github/workflows/mods.yml"
+  pull_request:
+    paths:
+      - "mods/**"
+      - ".github/workflows/mods.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Fabric 1.21.4
+            dir: mods/voltex-fabric
+            java: "21"
+            gradle: "8.12"
+            jar: voltex-hud-fabric-1.21.4.jar
+          - label: Fabric 1.20.1
+            dir: mods/voltex-fabric-1.20.1
+            java: "21"
+            gradle: "8.12"
+            jar: voltex-hud-fabric-1.20.1.jar
+          - label: Forge 1.8.9
+            dir: mods/voltex-forge-1.8.9
+            java: "8"
+            gradle: "4.10.3"
+            jar: voltex-hud-forge-1.8.9.jar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - name: Build
+        shell: bash
+        working-directory: ${{ matrix.dir }}
+        run: |
+          set -o pipefail
+          gradle build --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+      - name: Pick the release jar
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # Skip the sources and dev/deobf jars; ship only the remapped mod jar.
+          JAR="$(find "${{ matrix.dir }}/build/libs" -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev.jar' ! -name '*-deobf.jar' | head -n 1)"
+          test -n "$JAR"
+          cp "$JAR" "dist/${{ matrix.jar }}"
+          ls -la dist
+      - name: Report failure on the PR
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: ${{ matrix.dir }}
+        run: |
+          {
+            echo "Gradle build failed for ${{ matrix.label }}. Key lines:"
+            echo '```'
+            grep -n -A12 -E "What went wrong|Caused by|FAILURE" gradle-build.log | head -n 80 | cut -c1-300
+            echo '```'
+          } > report.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file report.md || true
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log-${{ matrix.jar }}
+          path: ${{ matrix.dir }}/gradle-build.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-${{ matrix.jar }}
+          if-no-files-found: error
+          path: dist/${{ matrix.jar }}
