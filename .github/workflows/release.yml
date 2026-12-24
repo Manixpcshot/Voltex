@@ -171,12 +171,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # pipefail must be set by the shell that evaluates the pipeline, not
+          # inside the piped function (a function body runs in a subshell).
+          set -o pipefail
           create_release() {
-            set -euxo pipefail
+            set -x
             TAG="${{ github.ref_name }}"
             echo "TAG=$TAG VERSION=${VERSION:-unset}"
+            gh auth status
             ls -la artifacts
-            gh --version
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "Release $TAG already exists - uploading assets"
               gh release upload "$TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
@@ -187,8 +190,18 @@ jobs:
                 --notes-file notes.md \
                 --latest
             fi
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
           }
           create_release 2>&1 | tee release.log
+
+      - name: Verify release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          COUNT=$(gh release view "${{ github.ref_name }}" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' || echo 0)
+          echo "assets published: $COUNT"
+          test "$COUNT" -ge 4
 
       - name: Publish diagnostics
         if: failure()
