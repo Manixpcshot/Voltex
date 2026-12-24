@@ -6,7 +6,6 @@
 //! launcher updates and before every launch. Each build runs from its own
 //! folder (`instances/<id>`), so its mods never reach vanilla versions.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -203,6 +202,7 @@ pub async fn prepare_instance(
     game_dir: &Path,
     spec: &Spec,
 ) -> Result<PathBuf> {
+    repair_version_json(&installer::version_json_path(game_dir, &spec_id(spec)))?;
     ensure_mods(app, client, game_dir, spec).await?;
     Ok(instance_dir(game_dir, &spec_id(spec)))
 }
@@ -311,6 +311,82 @@ fn fabric_libraries(profile: &Value) -> Vec<(String, String, String, Option<Stri
         .unwrap_or_default()
 }
 
+/// Splits a maven name into (group:artifact[:classifier], version).
+fn split_library_name(name: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = name.split(':').collect();
+    if parts.len() < 3 {
+        return None;
+    }
+    let key = match parts.get(3) {
+        Some(classifier) => format!("{}:{}:{}", parts[0], parts[1], classifier),
+        None => format!("{}:{}", parts[0], parts[1]),
+    };
+    Some((key, parts[2].to_string()))
+}
+
+/// Compares versions by their numeric parts: "9.10.1" > "9.6".
+fn version_is_newer(candidate: &str, current: &str) -> bool {
+    let numbers = |v: &str| -> Vec<u64> {
+        v.split(|c: char| !c.is_ascii_digit())
+            .filter(|part| !part.is_empty())
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    numbers(candidate) > numbers(current)
+}
+
+/// Keeps one library per group:artifact. Two copies of the same library on the
+/// classpath (for example vanilla ASM 9.6 and the Fabric loader's ASM 9.10.1)
+/// stop Fabric from starting, so the newer version wins.
+pub fn dedupe_libraries(libraries: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::with_capacity(libraries.len());
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for lib in libraries {
+        let parsed = lib.get("name").and_then(Value::as_str).and_then(split_library_name);
+        let Some((key, version)) = parsed else {
+            out.push(lib);
+            continue;
+        };
+        match index.get(&key).copied() {
+            Some(position) => {
+                let current = out[position]
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .and_then(split_library_name)
+                    .map(|(_, v)| v)
+                    .unwrap_or_default();
+                if version_is_newer(&version, &current) {
+                    out[position] = lib;
+                }
+            }
+            None => {
+                index.insert(key, out.len());
+                out.push(lib);
+            }
+        }
+    }
+    out
+}
+
+/// Repairs an install made by an older launcher: rewrites the merged version
+/// json so each library appears once. Cheap and offline; does nothing when the
+/// json is already clean.
+fn repair_version_json(path: &Path) -> Result<()> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let mut value = read_json(path)?;
+    let Some(list) = value.get("libraries").and_then(Value::as_array).cloned() else {
+        return Ok(());
+    };
+    let deduped = dedupe_libraries(list.clone());
+    if deduped.len() != list.len() {
+        value["libraries"] = json!(deduped);
+        write_json(path, &value)?;
+    }
+    Ok(())
+}
+
 /// Combines a vanilla version json with a Fabric profile into one standalone
 /// version json (no `inheritsFrom`), so the normal launch path can run it.
 pub fn merge_profile(base: &Value, profile: &Value, id: &str) -> Result<Value> {
@@ -325,20 +401,13 @@ pub fn merge_profile(base: &Value, profile: &Value, id: &str) -> Result<Value> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let mut seen: HashSet<String> = libraries
-        .iter()
-        .filter_map(|lib| lib.get("name").and_then(Value::as_str).map(str::to_string))
-        .collect();
     for (name, path, url, sha1, size) in fabric_libraries(profile) {
-        if !seen.insert(name.clone()) {
-            continue;
-        }
         libraries.push(json!({
             "name": name,
             "downloads": { "artifact": { "path": path, "url": url, "sha1": sha1, "size": size } }
         }));
     }
-    merged["libraries"] = json!(libraries);
+    merged["libraries"] = json!(dedupe_libraries(libraries));
 
     let mut arguments = match base.get("arguments") {
         Some(value) if value.is_object() => value.clone(),
@@ -372,6 +441,28 @@ pub fn merge_profile(base: &Value, profile: &Value, id: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newer_library_version_replaces_vanilla_copy() {
+        let libs = vec![
+            json!({ "name": "org.ow2.asm:asm:9.6" }),
+            json!({ "name": "com.example:other:1.0" }),
+            json!({ "name": "org.ow2.asm:asm:9.10.1" }),
+        ];
+        let out = dedupe_libraries(libs);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["name"], "org.ow2.asm:asm:9.10.1");
+        assert_eq!(out[1]["name"], "com.example:other:1.0");
+    }
+
+    #[test]
+    fn classifiers_are_separate_libraries() {
+        let libs = vec![
+            json!({ "name": "org.lwjgl:lwjgl:3.3.3" }),
+            json!({ "name": "org.lwjgl:lwjgl:3.3.3:natives-windows" }),
+        ];
+        assert_eq!(dedupe_libraries(libs).len(), 2);
+    }
 
     #[test]
     fn merge_keeps_base_and_adds_fabric() {
