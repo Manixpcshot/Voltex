@@ -173,3 +173,20 @@ export function IconTerminal({ size = 18 }: IconProps) {
     </svg>
   );
 }
+
+export function IconUser({ size = 18 }: IconProps) {
+  return (
+    <svg {...base(size)}>
+      <circle cx="12" cy="8.5" r="3.8" />
+      <path d="M4.5 20c1.4-3.6 4.1-5.4 7.5-5.4s6.1 1.8 7.5 5.4" />
+    </svg>
+  );
+}
+
+export function IconPlus({ size = 18 }: IconProps) {
+  return (
+    <svg {...base(size)}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}

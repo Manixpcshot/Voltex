@@ -6,6 +6,7 @@ import {
   onLog,
   onGameState,
   onProgress,
+  type AccountStore,
   type AppInfo,
   type InstalledVersion,
   type JavaInstallation,
@@ -19,6 +20,7 @@ import {
   onUpdateProgress,
 } from "./api";
 import { AboutView } from "./components/AboutView";
+import { AccountsView } from "./components/AccountsView";
 import { HomeView } from "./components/HomeView";
 import { IconAlert, IconClose, IconFolder, IconRefresh } from "./components/Icons";
 import { LogConsole, type LogEntry } from "./components/LogConsole";
@@ -49,6 +51,8 @@ export default function App() {
   const [updateError, setUpdateError] = useState<string | null>(null);
   const autoUpdateStarted = useRef(false);
   const [gameRunning, setGameRunning] = useState(false);
+  const [accounts, setAccounts] = useState<AccountStore | null>(null);
+  const [accountBusy, setAccountBusy] = useState(false);
   const [installed, setInstalled] = useState<InstalledVersion[]>([]);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
@@ -115,6 +119,12 @@ export default function App() {
             pushLog("error", String(error));
             showNotice("error", translate(loadedSettings.language, "common.error"));
           }
+        }
+
+        try {
+          setAccounts(await api.listAccounts());
+        } catch (error) {
+          if (!cancelled) pushLog("warn", String(error));
         }
 
         // Updates: the launcher checks GitHub on start. An installed build
@@ -383,6 +393,51 @@ export default function App() {
     }
   }, [selectedVersion, gameRunning, pushLog, showNotice, t]);
 
+  const addAccount = useCallback(
+    async (name: string) => {
+      setAccountBusy(true);
+      try {
+        setAccounts(await api.addAccount(name));
+        showNotice("ok", t("accounts.added", { name: name.trim() }));
+        return true;
+      } catch (error) {
+        showNotice("error", String(error));
+        return false;
+      } finally {
+        setAccountBusy(false);
+      }
+    },
+    [showNotice, t],
+  );
+
+  const activateAccount = useCallback(
+    async (id: string) => {
+      setAccountBusy(true);
+      try {
+        setAccounts(await api.setActiveAccount(id));
+      } catch (error) {
+        showNotice("error", String(error));
+      } finally {
+        setAccountBusy(false);
+      }
+    },
+    [showNotice],
+  );
+
+  const removeAccount = useCallback(
+    async (id: string) => {
+      setAccountBusy(true);
+      try {
+        setAccounts(await api.removeAccount(id));
+      } catch (error) {
+        showNotice("error", String(error));
+      } finally {
+        setAccountBusy(false);
+      }
+    },
+    [showNotice],
+  );
+
   const openReleasePage = useCallback(async () => {
     try {
       await api.openReleasePage();
@@ -463,6 +518,7 @@ export default function App() {
   const titles: Record<Route, { title: string; subtitle: string }> = {
     home: { title: t("nav.home"), subtitle: t("app.tagline") },
     versions: { title: t("versions.title"), subtitle: t("versions.subtitle") },
+    accounts: { title: t("accounts.title"), subtitle: t("accounts.subtitle") },
     settings: { title: t("settings.title"), subtitle: t("settings.subtitle") },
     about: { title: t("about.title"), subtitle: t("about.subtitle") },
   };
@@ -549,6 +605,16 @@ export default function App() {
                 onRefresh={() => void refreshVersions()}
                 installing={installing}
                 loading={loadingVersions}
+              />
+            ) : null}
+
+            {route === "accounts" ? (
+              <AccountsView
+                store={accounts}
+                busy={accountBusy}
+                onAdd={addAccount}
+                onActivate={(id) => void activateAccount(id)}
+                onRemove={(id) => void removeAccount(id)}
               />
             ) : null}
 

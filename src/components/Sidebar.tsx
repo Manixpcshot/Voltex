@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { LANGUAGES, type Language } from "../i18n";
 import { useI18n } from "../language";
 import { BrandLockup } from "./Logo";
-import { IconHome, IconInfo, IconLayers, IconSliders } from "./Icons";
+import { IconHome, IconInfo, IconLayers, IconSliders, IconUser } from "./Icons";
 
-export type Route = "home" | "versions" | "settings" | "about";
+export type Route = "home" | "versions" | "accounts" | "settings" | "about";
 
 interface SidebarProps {
   route: Route;
@@ -34,6 +34,7 @@ export function Sidebar({
       icon: <IconLayers />,
       badge: installedCount > 0 ? String(installedCount) : undefined,
     },
+    { route: "accounts", label: t("nav.accounts"), icon: <IconUser /> },
     { route: "settings", label: t("nav.settings"), icon: <IconSliders /> },
     { route: "about", label: t("nav.about"), icon: <IconInfo /> },
   ];

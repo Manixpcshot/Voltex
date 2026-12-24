@@ -7,6 +7,7 @@
  * never used inside the packaged desktop app.
  */
 import type {
+  AccountStore,
   AppInfo,
   UpdateInfo,
   InstallReport,
@@ -53,6 +54,11 @@ const SNAPSHOTS: Array<[string, string]> = [
   ["23w45a", "2023-11-08"],
   ["22w13a", "2022-03-31"],
 ];
+
+const demoAccounts: AccountStore = {
+  accounts: [{ id: "demo-Player", name: "Player", uuid: "00000000-0000-3000-8000-000000000000", createdAt: 0 }],
+  activeId: "demo-Player",
+};
 
 function fakeVersions(): VersionsResponse {
   const versions = [
@@ -302,6 +308,27 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
         canSelfInstall: false,
         installerSize: 0,
       } satisfies UpdateInfo as unknown as T;
+    case "list_accounts":
+      return demoAccounts as unknown as T;
+    case "add_account": {
+      const name = String(args?.name ?? "").trim();
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) throw new Error("the name must be 3-16 letters, digits or _");
+      if (demoAccounts.accounts.some((a) => a.name.toLowerCase() === name.toLowerCase()))
+        throw new Error(`an account named ${name} already exists`);
+      const account = { id: `demo-${name}`, name, uuid: `00000000-0000-3000-8000-${name.padEnd(12, "0").slice(0, 12)}`, createdAt: 0 };
+      demoAccounts.accounts.push(account);
+      demoAccounts.activeId ??= account.id;
+      return demoAccounts as unknown as T;
+    }
+    case "set_active_account":
+      demoAccounts.activeId = String(args?.id ?? "");
+      return demoAccounts as unknown as T;
+    case "remove_account": {
+      const id = String(args?.id ?? "");
+      demoAccounts.accounts = demoAccounts.accounts.filter((a) => a.id !== id);
+      if (demoAccounts.activeId === id) demoAccounts.activeId = demoAccounts.accounts[0]?.id ?? null;
+      return demoAccounts as unknown as T;
+    }
     case "launch_game":
       return undefined as unknown as T;
     case "install_update":

@@ -16,6 +16,7 @@ use crate::minecraft::installer::{self, InstallReport, InstalledVersion};
 use crate::minecraft::manifest;
 use crate::minecraft::manifest::{ManifestSnapshot, VersionSummary};
 use crate::minecraft::launch;
+use crate::accounts;
 use crate::java_runtime;
 use crate::minecraft::version::VersionDetail;
 use crate::paths;
@@ -355,6 +356,41 @@ pub async fn get_java_requirement(state: State<'_, AppState>, version_id: String
     Ok(version.required_java_major())
 }
 
+// ------------------------------------------------------------------- accounts
+
+#[tauri::command]
+pub fn list_accounts() -> Result<accounts::AccountStore> {
+    Ok(accounts::load())
+}
+
+#[tauri::command]
+pub fn add_account(name: String) -> Result<accounts::AccountStore> {
+    let mut store = accounts::load();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    accounts::add(&mut store, &name, now)?;
+    accounts::save(&store)?;
+    Ok(store)
+}
+
+#[tauri::command]
+pub fn set_active_account(id: String) -> Result<accounts::AccountStore> {
+    let mut store = accounts::load();
+    accounts::set_active(&mut store, &id)?;
+    accounts::save(&store)?;
+    Ok(store)
+}
+
+#[tauri::command]
+pub fn remove_account(id: String) -> Result<accounts::AccountStore> {
+    let mut store = accounts::load();
+    accounts::remove(&mut store, &id)?;
+    accounts::save(&store)?;
+    Ok(store)
+}
+
 // ---------------------------------------------------------------------- launch
 
 #[derive(Debug, Clone, Serialize)]
@@ -428,13 +464,18 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
     let major = version.required_java_major();
     let java = resolve_java(app, &state.client, settings.java_path.clone(), major).await?;
 
+    let account = accounts::load()
+        .active()
+        .cloned()
+        .ok_or_else(|| LauncherError::Other("add an account in the Accounts section first".into()))?;
+
     let context = crate::minecraft::version::RuleContext::current();
     let argv = launch::build_arguments(
         &version,
         &context,
         &launch::LaunchOptions {
             game_dir: &game_dir,
-            player_name: &settings.player_name,
+            player_name: &account.name,
             ram_min_mb: settings.ram_min_mb,
             ram_max_mb: settings.ram_max_mb,
             extra_jvm_args: &settings.jvm_args,
@@ -445,7 +486,7 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
     log(
         app,
         "info",
-        format!("Starting Minecraft {version_id} as {} with {}", settings.player_name, java.display()),
+        format!("Starting Minecraft {version_id} as {} with {}", account.name, java.display()),
     );
     let mut child = crate::proc::command(&java)
         .args(&argv)
