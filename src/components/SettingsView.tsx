@@ -294,6 +294,23 @@ export function SettingsView({
 
       <section className="card">
         <div className="card__head">
+          <span className="card__title">{t("settings.curseforgeKey")}</span>
+          <span className="card__hint">{t("settings.curseforgeKeyHint")}</span>
+        </div>
+        <div className="field">
+          <input
+            className="input"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={draft.curseforgeApiKey}
+            onChange={(event) => update("curseforgeApiKey", event.target.value)}
+          />
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card__head">
           <span className="card__title">{t("settings.gameDir")}</span>
           <span className="card__hint">{t("settings.gameDirHint")}</span>
         </div>

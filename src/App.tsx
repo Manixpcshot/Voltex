@@ -12,6 +12,9 @@ import {
   type AppInfo,
   type InstalledVersion,
   type JavaInstallation,
+  type ProfileStore,
+  type Profile,
+  type ProfileLoader,
   type ProgressEvent,
   type Settings,
   type SystemInfo,
@@ -24,6 +27,7 @@ import {
 import { AboutView } from "./components/AboutView";
 import { AccountsView } from "./components/AccountsView";
 import { HomeView } from "./components/HomeView";
+import { ProfilesView } from "./components/ProfilesView";
 import { SplashScreen } from "./components/SplashScreen";
 import { IconAlert, IconClose, IconFolder, IconRefresh } from "./components/Icons";
 import { LogConsole, type LogEntry } from "./components/LogConsole";
@@ -62,6 +66,8 @@ export default function App() {
   const [exclusive, setExclusive] = useState<ExclusiveVersion[]>([]);
   const [accounts, setAccounts] = useState<AccountStore | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
+  const [profiles, setProfiles] = useState<ProfileStore | null>(null);
+  const [profileBusy, setProfileBusy] = useState(false);
   const [installed, setInstalled] = useState<InstalledVersion[]>([]);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
@@ -134,6 +140,7 @@ export default function App() {
           setAccounts(await api.listAccounts());
           setPlaytime(await api.getPlaytime());
           setExclusive(await api.listExclusiveVersions());
+          setProfiles(await api.listProfiles());
         } catch (error) {
           if (!cancelled) pushLog("warn", String(error));
         }
@@ -434,6 +441,56 @@ export default function App() {
     [showNotice, t],
   );
 
+  const createProfile = useCallback(
+    async (name: string, build: ExclusiveVersion) => {
+      setProfileBusy(true);
+      try {
+        await api.createProfile(name.trim(), build.baseVersion, build.loader as ProfileLoader, build.id);
+        setProfiles(await api.listProfiles());
+        showNotice("ok", t("profiles.created", { name: name.trim() }));
+        return true;
+      } catch (error) {
+        showNotice("error", String(error));
+        return false;
+      } finally {
+        setProfileBusy(false);
+      }
+    },
+    [showNotice, t],
+  );
+
+  const deleteProfile = useCallback(
+    async (profileId: string) => {
+      try {
+        setProfiles(await api.deleteProfile(profileId));
+        showNotice("ok", t("profiles.deleted"));
+      } catch (error) {
+        showNotice("error", String(error));
+      }
+    },
+    [showNotice, t],
+  );
+
+  const activateProfile = useCallback(
+    async (profileId: string | null) => {
+      try {
+        setProfiles(await api.setActiveProfile(profileId));
+        if (profileId) showNotice("ok", t("profiles.activated"));
+      } catch (error) {
+        showNotice("error", String(error));
+      }
+    },
+    [showNotice, t],
+  );
+
+  const replaceProfile = useCallback((profile: Profile) => {
+    setProfiles((current) =>
+      current
+        ? { ...current, profiles: current.profiles.map((item) => (item.id === profile.id ? profile : item)) }
+        : current,
+    );
+  }, []);
+
   const activateAccount = useCallback(
     async (id: string) => {
       setAccountBusy(true);
@@ -534,6 +591,7 @@ export default function App() {
   const titles: Record<Route, { title: string; subtitle: string }> = {
     home: { title: t("nav.home"), subtitle: t("app.tagline") },
     versions: { title: t("versions.title"), subtitle: t("versions.subtitle") },
+    profiles: { title: t("profiles.title"), subtitle: t("profiles.subtitle") },
     accounts: { title: t("accounts.title"), subtitle: t("accounts.subtitle") },
     settings: { title: t("settings.title"), subtitle: t("settings.subtitle") },
     about: { title: t("about.title"), subtitle: t("about.subtitle") },
@@ -628,6 +686,32 @@ export default function App() {
                 installing={installing}
                 loading={loadingVersions}
                 exclusive={exclusive}
+              />
+            ) : null}
+
+            {route === "profiles" ? (
+              <ProfilesView
+                store={profiles}
+                builds={exclusive.filter((build) => build.status === "ready")}
+                curseforgeReady={Boolean(settings?.curseforgeApiKey?.trim())}
+                busy={profileBusy}
+                onCreate={createProfile}
+                onDelete={(id) => void deleteProfile(id)}
+                onActivate={(id) => void activateProfile(id)}
+                onInstalled={(profile, name, dependencies) => {
+                  replaceProfile(profile);
+                  showNotice(
+                    "ok",
+                    dependencies > 0
+                      ? t("mods.addedWithDeps", { name, count: dependencies })
+                      : t("mods.added", { name }),
+                  );
+                }}
+                onRemoved={(profile, name) => {
+                  replaceProfile(profile);
+                  showNotice("ok", t("mods.removed", { name }));
+                }}
+                onError={(message) => showNotice("error", message)}
               />
             ) : null}
 

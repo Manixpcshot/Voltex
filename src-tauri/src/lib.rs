@@ -10,6 +10,8 @@ mod exclusive;
 mod events;
 mod java;
 mod java_runtime;
+mod mods;
+mod profiles;
 mod minecraft;
 mod net;
 mod paths;
@@ -27,6 +29,13 @@ pub fn run() {
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
+            mods::search_mods,
+            mods::install_mod,
+            mods::remove_mod,
+            mods::list_profiles,
+            mods::create_profile,
+            mods::delete_profile,
+            mods::set_active_profile,
             commands::save_settings,
             commands::get_system_info,
             commands::get_app_info,

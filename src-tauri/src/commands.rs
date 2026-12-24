@@ -526,6 +526,9 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
         }
         None => game_dir.clone(),
     };
+    if let Err(err) = crate::mods::apply_active_profile(&game_dir, version_id) {
+        log(app, "warn", format!("Could not copy profile mods: {err}"));
+    }
     if !launch::client_jar_path(&game_dir, version_id).is_file() {
         return Err(LauncherError::NotFound(format!(
             "{version_id} is not installed yet — download it in Versions first"

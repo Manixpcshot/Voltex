@@ -31,6 +31,8 @@ pub struct Settings {
     pub on_play: String,
     /// Colour theme id, see `THEMES` in the UI.
     pub theme: String,
+    /// Your own CurseForge API key (console.curseforge.com). Empty = CurseForge off.
+    pub curseforge_api_key: String,
 }
 
 impl Default for Settings {
@@ -49,6 +51,7 @@ impl Default for Settings {
             player_name: "Player".to_string(),
             on_play: "minimize".to_string(),
             theme: "violet".to_string(),
+            curseforge_api_key: String::new(),
         }
     }
 }
@@ -88,6 +91,7 @@ impl Settings {
         if !matches!(self.on_play.as_str(), "minimize" | "close" | "stay") {
             self.on_play = "minimize".to_string();
         }
+        self.curseforge_api_key = self.curseforge_api_key.trim().to_string();
         if !THEMES.contains(&self.theme.as_str()) {
             self.theme = "violet".to_string();
         }

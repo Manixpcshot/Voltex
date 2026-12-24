@@ -80,6 +80,47 @@ export interface Settings {
   /** What the launcher does when the game starts. */
   onPlay: "minimize" | "close" | "stay";
   theme: ThemeId;
+  /** Your own CurseForge API key. Stored only in launcher settings. */
+  curseforgeApiKey: string;
+}
+
+export type ModProvider = "modrinth" | "curseforge";
+
+export interface ModHit {
+  provider: ModProvider;
+  projectId: string;
+  title: string;
+  description: string;
+  iconUrl: string | null;
+  downloads: number;
+}
+
+export interface InstalledMod {
+  provider: ModProvider;
+  projectId: string;
+  title: string;
+  versionName: string;
+  fileName: string;
+  /** True when pulled in automatically as a required dependency. */
+  dependency: boolean;
+}
+
+export type ProfileLoader = "fabric" | "forge" | "vanilla";
+
+export interface Profile {
+  id: string;
+  name: string;
+  gameVersion: string;
+  loader: ProfileLoader;
+  /** Launcher version this profile runs, e.g. voltex-fabric-1.21.4. */
+  versionId: string;
+  mods: InstalledMod[];
+  createdAt: number;
+}
+
+export interface ProfileStore {
+  profiles: Profile[];
+  activeId: string | null;
 }
 
 export const THEME_IDS = ["violet", "light", "amber", "pink", "emerald", "ocean"] as const;
@@ -233,6 +274,18 @@ export const api = {
   addAccount: (name: string) => call<AccountStore>("add_account", { name }),
   setActiveAccount: (id: string) => call<AccountStore>("set_active_account", { id }),
   removeAccount: (id: string) => call<AccountStore>("remove_account", { id }),
+  listProfiles: () => call<ProfileStore>("list_profiles"),
+  createProfile: (name: string, gameVersion: string, loader: ProfileLoader, versionId: string) =>
+    call<Profile>("create_profile", { name, gameVersion, loader, versionId }),
+  deleteProfile: (profileId: string) => call<ProfileStore>("delete_profile", { profileId }),
+  setActiveProfile: (profileId: string | null) =>
+    call<ProfileStore>("set_active_profile", { profileId }),
+  searchMods: (provider: ModProvider, query: string, gameVersion: string, loader: ProfileLoader) =>
+    call<ModHit[]>("search_mods", { provider, query, gameVersion, loader }),
+  installMod: (profileId: string, provider: ModProvider, projectId: string) =>
+    call<Profile>("install_mod", { profileId, provider, projectId }),
+  removeMod: (profileId: string, provider: ModProvider, projectId: string) =>
+    call<Profile>("remove_mod", { profileId, provider, projectId }),
   openGameDir: () => call<string>("open_game_dir"),
   openConfigDir: () => call<string>("open_config_dir"),
 };
