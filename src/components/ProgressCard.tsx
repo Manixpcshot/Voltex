@@ -26,7 +26,7 @@ export function ProgressCard({ progress, cancelling, onCancel }: ProgressCardPro
         <span className="progress-card__percent">{percent.toFixed(percent >= 99.95 ? 0 : 1)}%</span>
         <span className="progress-card__stage">{t(stageLabelKey(progress.stage))}</span>
         {progress.total > 0 ? (
-          <span className="progress-card__meta">
+          <span className="progress-card__meta num">
             {t("progress.files", {
               done: progress.done.toLocaleString(language === "fa" ? "fa-IR" : "en-US"),
               total: progress.total.toLocaleString(language === "fa" ? "fa-IR" : "en-US"),
@@ -64,7 +64,7 @@ export function ProgressCard({ progress, cancelling, onCancel }: ProgressCardPro
         })}
       </div>
 
-      <div className="progress-card__label">
+      <div className="progress-card__label num">
         {progress.label || "—"} · {t("progress.downloaded", { size: formatBytes(progress.bytesDone, language) })}
       </div>
     </section>

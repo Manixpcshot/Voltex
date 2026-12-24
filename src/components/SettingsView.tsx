@@ -91,7 +91,7 @@ export function SettingsView({
             <span className="field__label" style={{ flex: 1 }}>
               {t("settings.memoryMin")}
             </span>
-            <span className="range-value">{draft.ramMinMb} MB</span>
+            <span className="range-value num">{draft.ramMinMb} MB</span>
           </div>
           <input
             className="range"
@@ -117,7 +117,7 @@ export function SettingsView({
             <span className="field__label" style={{ flex: 1 }}>
               {t("settings.memoryMax")}
             </span>
-            <span className="range-value">{draft.ramMaxMb} MB</span>
+            <span className="range-value num">{draft.ramMaxMb} MB</span>
           </div>
           <input
             className="range"
@@ -223,7 +223,7 @@ export function SettingsView({
             <span className="field__label" style={{ flex: 1 }}>
               {t("settings.concurrency")}
             </span>
-            <span className="range-value">{draft.downloadConcurrency}</span>
+            <span className="range-value num">{draft.downloadConcurrency}</span>
           </div>
           <input
             className="range"

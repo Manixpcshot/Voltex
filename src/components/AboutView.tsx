@@ -25,7 +25,7 @@ export function AboutView({ appInfo, system }: AboutViewProps) {
       </section>
 
       <section className="card">
-        <div className="about-grid">
+        <div className="about-grid about-grid--two">
           <div className="about-tile">
             <span className="about-tile__label">{t("about.version")}</span>
             <span className="about-tile__value">{appInfo?.version ?? system.appVersion}</span>

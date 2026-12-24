@@ -36,6 +36,7 @@ const en = {
   "home.quickStats": "Quick overview",
   "home.launchHint": "Launching arrives in phase 2 — this build installs and validates the game.",
   "home.selectVersion": "Selected version",
+  "home.memoryHint": "{used} of {total} MB",
 
   "versions.title": "Version library",
   "versions.subtitle":
@@ -160,6 +161,7 @@ const fa: Record<TranslationKey, string> = {
   "home.quickStats": "نمای کلی",
   "home.launchHint": "اجرای بازی در مرحله ۲ اضافه می‌شود — این نسخه بازی را نصب و بررسی می‌کند.",
   "home.selectVersion": "نسخه انتخابی",
+  "home.memoryHint": "{used} از {total} مگابایت",
 
   "versions.title": "کتابخانه نسخه‌ها",
   "versions.subtitle": "همه موارد مستقیماً از version manifest رسمی موجانگ می‌آیند.",
@@ -171,7 +173,7 @@ const fa: Record<TranslationKey, string> = {
   "versions.installed": "نصب شده",
   "versions.reinstall": "دانلود مجدد",
   "versions.releaseDate": "تاریخ انتشار",
-  "versions.javaRequired": "جاوا {major}+",
+  "versions.javaRequired": "جاوا {major} و بالاتر",
   "versions.showSnapshots": "نمایش اسنپ‌شات‌ها",
   "versions.empty": "هیچ نسخه‌ای با فیلتر شما هم‌خوانی ندارد.",
   "versions.refresh": "به‌روزرسانی لیست",

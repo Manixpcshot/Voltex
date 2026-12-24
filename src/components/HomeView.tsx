@@ -90,7 +90,7 @@ export function HomeView({
               >
                 {options.map((version) => (
                   <option key={version.id} value={version.id}>
-                    {version.id} · {version.kind}
+                    {version.id}
                   </option>
                 ))}
               </select>
@@ -108,6 +108,10 @@ export function HomeView({
         </div>
       </section>
 
+      {progress ? (
+        <ProgressCard progress={progress} cancelling={cancelling} onCancel={onCancel} />
+      ) : null}
+
       <div className="stat-row">
         <div className="stat">
           <span className="stat__icon">
@@ -115,7 +119,7 @@ export function HomeView({
           </span>
           <div className="stat__body">
             <span className="stat__label">{t("home.version")}</span>
-            <span className="stat__value">{selectedVersion || "—"}</span>
+            <span className="stat__value num">{selectedVersion || "—"}</span>
             <span className="stat__hint">
               {isInstalled ? t("home.installed") : t("home.notInstalled")}
             </span>
@@ -128,13 +132,13 @@ export function HomeView({
           </span>
           <div className="stat__body">
             <span className="stat__label">{t("home.java")}</span>
-            <span className="stat__value">
+            <span className="stat__value num">
               {java ? `Java ${java.major}` : t("settings.javaNone").split(".")[0]}
             </span>
             <span className="stat__hint">
               {java
                 ? `${java.vendor} · ${javaCompatible ? t("settings.javaCompatible") : t("settings.javaIncompatible")}`
-                : `Java ${detail?.javaMajor ?? 21}+`}
+                : t("versions.javaRequired", { major: detail?.javaMajor ?? 21 })}
             </span>
           </div>
         </div>
@@ -145,11 +149,11 @@ export function HomeView({
           </span>
           <div className="stat__body">
             <span className="stat__label">{t("home.memory")}</span>
-            <span className="stat__value">
+            <span className="stat__value num">
               {settings.ramMinMb}–{settings.ramMaxMb} MB
             </span>
-            <span className="stat__hint">
-              {t("settings.memoryHint", { used: settings.ramMaxMb, total: system.totalMemoryMb })}
+            <span className="stat__hint num">
+              {t("home.memoryHint", { used: settings.ramMaxMb, total: system.totalMemoryMb })}
             </span>
           </div>
         </div>
@@ -175,9 +179,7 @@ export function HomeView({
         </div>
       </div>
 
-      {progress ? (
-        <ProgressCard progress={progress} cancelling={cancelling} onCancel={onCancel} />
-      ) : (
+      {!progress ? (
         <section className="card">
           <div className="card__head">
             <span className="card__title">{t("home.quickStats")}</span>
@@ -220,7 +222,7 @@ export function HomeView({
             </div>
           </div>
         </section>
-      )}
+      ) : null}
     </>
   );
 }
