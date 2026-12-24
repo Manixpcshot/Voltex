@@ -37,6 +37,7 @@ export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [versions, setVersions] = useState<VersionsResponse | null>(null);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
   const [installed, setInstalled] = useState<InstalledVersion[]>([]);
   const [detail, setDetail] = useState<VersionDetail | null>(null);
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
@@ -95,9 +96,11 @@ export default function App() {
           const loadedVersions = await api.listVersions();
           if (cancelled) return;
           setVersions(loadedVersions);
+          setVersionsError(null);
           setSelectedVersion((current) => current || loadedVersions.latestRelease);
         } catch (error) {
           if (!cancelled) {
+            setVersionsError(String(error));
             pushLog("error", String(error));
             showNotice("error", translate(loadedSettings.language, "common.error"));
           }
@@ -286,8 +289,10 @@ export default function App() {
     try {
       const list = await api.listVersions(true);
       setVersions(list);
-      pushLog("info", `Version manifest refreshed (${list.versions.length} versions)`);
+      setVersionsError(null);
+      pushLog("info", `Version manifest refreshed (${list.versions.length} versions, source: ${list.source})`);
     } catch (error) {
+      setVersionsError(String(error));
       pushLog("error", String(error));
     } finally {
       setLoadingVersions(false);
@@ -427,6 +432,7 @@ export default function App() {
             {route === "versions" ? (
               <VersionsView
                 versions={versions}
+                error={versionsError}
                 installed={installed}
                 selectedVersion={selectedVersion}
                 onSelectVersion={setSelectedVersion}

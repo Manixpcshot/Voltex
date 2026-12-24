@@ -35,6 +35,14 @@ const RELEASES: Array<[string, string]> = [
   ["1.16.5", "2021-01-14"],
   ["1.12.2", "2017-09-18"],
   ["1.8.9", "2015-12-09"],
+  ["1.12", "2017-06-07"],
+  ["1.7.10", "2014-06-26"],
+  ["1.8", "2014-09-02"],
+];
+
+const OLD_VERSIONS: Array<[string, string, "old_beta" | "old_alpha"]> = [
+  ["b1.7.3", "2011-07-08", "old_beta"],
+  ["a1.2.6", "2010-12-08", "old_alpha"],
 ];
 
 const SNAPSHOTS: Array<[string, string]> = [
@@ -66,7 +74,23 @@ function fakeVersions(): VersionsResponse {
       complianceLevel: 1,
     })),
   ].sort((a, b) => (a.releaseTime < b.releaseTime ? 1 : -1));
-  return { latestRelease: "1.21.4", latestSnapshot: "24w45a", versions };
+  const old = OLD_VERSIONS.map(([id, time, kind]) => ({
+    id,
+    kind,
+    url: "",
+    time: `${time}T12:00:00+00:00`,
+    releaseTime: `${time}T12:00:00+00:00`,
+    sha1: null,
+    complianceLevel: 0,
+  }));
+  return {
+    latestRelease: "1.21.4",
+    latestSnapshot: "24w45a",
+    versions: [...versions, ...old],
+    source: "official",
+    fetchedAt: Math.floor(Date.now() / 1000),
+    notice: null,
+  };
 }
 
 function versionDetail(id: string): VersionDetail {

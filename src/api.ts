@@ -24,6 +24,11 @@ export interface VersionsResponse {
   latestRelease: string;
   latestSnapshot: string;
   versions: VersionSummary[];
+  /** Where the list came from: the official host, a mirror, or the offline cache. */
+  source: "official" | "mirror" | "cache";
+  /** Unix seconds when the manifest was downloaded (or cached). */
+  fetchedAt: number;
+  notice: string | null;
 }
 
 export interface VersionDetail {
