@@ -24,6 +24,8 @@ pub struct Settings {
     pub close_launcher_on_start: bool,
     /// Offline player name (3-16 letters, digits or `_`).
     pub player_name: String,
+    /// What the launcher does when the game starts: `minimize`, `close` or `stay`.
+    pub on_play: String,
 }
 
 impl Default for Settings {
@@ -40,6 +42,7 @@ impl Default for Settings {
             show_snapshots: false,
             close_launcher_on_start: false,
             player_name: "Player".to_string(),
+            on_play: "minimize".to_string(),
         }
     }
 }
@@ -76,6 +79,9 @@ impl Settings {
             .take(16)
             .collect();
         self.player_name = if name.is_empty() { "Player".to_string() } else { name };
+        if !matches!(self.on_play.as_str(), "minimize" | "close" | "stay") {
+            self.on_play = "minimize".to_string();
+        }
         if self.language != "en" && self.language != "fa" {
             self.language = "en".to_string();
         }

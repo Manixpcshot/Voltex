@@ -33,6 +33,7 @@ pub struct AppState {
     pub installing: Arc<AtomicBool>,
     pub cancel: Arc<AtomicBool>,
     pub game_running: Arc<AtomicBool>,
+    pub game: Arc<Mutex<Option<RunningGame>>>,
     manifest: Mutex<Option<(Instant, ManifestSnapshot)>>,
 }
 
@@ -44,6 +45,7 @@ impl AppState {
             installing: Arc::new(AtomicBool::new(false)),
             cancel: Arc::new(AtomicBool::new(false)),
             game_running: Arc::new(AtomicBool::new(false)),
+            game: Arc::new(Mutex::new(None)),
             manifest: Mutex::new(None),
         }
     }
@@ -399,20 +401,34 @@ pub struct GameState {
     pub running: bool,
     pub exit_code: Option<i32>,
     pub version_id: String,
+    /// Unix seconds when the current session started (only while running).
+    pub started_at: Option<u64>,
 }
 
 pub const EVENT_GAME: &str = "voltex://game";
 
-fn emit_game_state(app: &AppHandle, running: bool, exit_code: Option<i32>, version_id: &str) {
+/// A game process the launcher started and is waiting for.
+pub struct RunningGame {
+    child: std::process::Child,
+    version_id: String,
+    started_at: u64,
+    started: Instant,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn emit_game_state(app: &AppHandle, state: GameState) {
     use tauri::Emitter;
-    let _ = app.emit(
-        EVENT_GAME,
-        GameState {
-            running,
-            exit_code,
-            version_id: version_id.to_string(),
-        },
-    );
+    let _ = app.emit(EVENT_GAME, state);
 }
 
 /// Finds a java for `major`: a managed runtime, then a system install that
@@ -452,6 +468,23 @@ pub async fn launch_game(
     outcome
 }
 
+#[tauri::command]
+pub fn stop_game(state: State<'_, AppState>) -> Result<()> {
+    let mut guard = lock(&state.game);
+    match guard.as_mut() {
+        Some(running) => running
+            .child
+            .kill()
+            .map_err(|err| LauncherError::Other(format!("could not stop the game: {err}"))),
+        None => Err(LauncherError::Other("the game is not running".into())),
+    }
+}
+
+#[tauri::command]
+pub fn get_playtime() -> Result<crate::playtime::PlaytimeMap> {
+    Ok(crate::playtime::load())
+}
+
 async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &str) -> Result<()> {
     let settings = state.settings_snapshot();
     let game_dir = settings.game_dir_path()?;
@@ -463,7 +496,6 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
     let version = installer::load_version_json(&state.client, &game_dir, version_id).await?;
     let major = version.required_java_major();
     let java = resolve_java(app, &state.client, settings.java_path.clone(), major).await?;
-
     let account = accounts::load()
         .active()
         .cloned()
@@ -496,28 +528,89 @@ async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &s
         .spawn()
         .map_err(|err| LauncherError::Other(format!("could not start java: {err}")))?;
 
-    emit_game_state(app, true, None, version_id);
+    let started_at = now_secs();
     if let Some(stdout) = child.stdout.take() {
         forward_output(app.clone(), stdout, "info");
     }
     if let Some(stderr) = child.stderr.take() {
         forward_output(app.clone(), stderr, "warn");
     }
-
-    let running = state.game_running.clone();
-    let app_for_exit = app.clone();
-    let version_for_exit = version_id.to_string();
-    std::thread::spawn(move || {
-        let code = child.wait().ok().and_then(|status| status.code());
-        running.store(false, Ordering::SeqCst);
-        log(
-            &app_for_exit,
-            if code == Some(0) { "success" } else { "warn" },
-            format!("Minecraft exited (code {})", code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())),
-        );
-        emit_game_state(&app_for_exit, false, code, &version_for_exit);
+    *lock(&state.game) = Some(RunningGame {
+        child,
+        version_id: version_id.to_string(),
+        started_at,
+        started: Instant::now(),
     });
+    emit_game_state(
+        app,
+        GameState {
+            running: true,
+            exit_code: None,
+            version_id: version_id.to_string(),
+            started_at: Some(started_at),
+        },
+    );
+    spawn_waiter(app.clone(), state.game.clone(), state.game_running.clone());
+
+    // What happens to the launcher window once the game is up.
+    use tauri::Manager;
+    match settings.on_play.as_str() {
+        "minimize" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.minimize();
+            }
+        }
+        "close" => app.exit(0),
+        _ => {}
+    }
     Ok(())
+}
+
+/// Watches the running game: records play time and reports the exit code.
+fn spawn_waiter(
+    app: AppHandle,
+    game: Arc<Mutex<Option<RunningGame>>>,
+    running: Arc<AtomicBool>,
+) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let exit_code = {
+            let mut guard = lock(&game);
+            let Some(process) = guard.as_mut() else { return };
+            match process.child.try_wait() {
+                Ok(None) => continue,
+                Ok(Some(status)) => status.code(),
+                Err(_) => None,
+            }
+        };
+        let finished = lock(&game).take();
+        running.store(false, Ordering::SeqCst);
+        if let Some(process) = finished {
+            let seconds = process.started.elapsed().as_secs();
+            if let Err(err) = crate::playtime::record(&process.version_id, seconds, now_secs()) {
+                log(&app, "warn", format!("could not save play time: {err}"));
+            }
+            log(
+                &app,
+                if exit_code == Some(0) { "success" } else { "warn" },
+                format!(
+                    "Minecraft exited (code {}) after {} min",
+                    exit_code.map(|c| c.to_string()).unwrap_or_else(|| "?".into()),
+                    seconds / 60
+                ),
+            );
+            emit_game_state(
+                &app,
+                GameState {
+                    running: false,
+                    exit_code,
+                    version_id: process.version_id.clone(),
+                    started_at: None,
+                },
+            );
+        }
+        return;
+    });
 }
 
 fn forward_output(app: AppHandle, stream: impl std::io::Read + Send + 'static, level: &'static str) {
