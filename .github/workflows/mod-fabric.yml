@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   build:
@@ -33,7 +34,22 @@ jobs:
         with:
           gradle-version: "8.10"
       - name: Build
-        run: gradle build --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle build --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+      - name: Report failure on the PR
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Gradle build failed. Last 120 lines of the log:"
+            echo '```'
+            tail -n 120 gradle-build.log | cut -c1-300
+            echo '```'
+          } > report.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file report.md || true
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
