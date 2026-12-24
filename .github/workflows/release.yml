@@ -118,6 +118,9 @@ jobs:
     # still builds.
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -126,45 +129,67 @@ jobs:
           merge-multiple: true
 
       - name: List artifacts
-        run: ls -R artifacts
+        run: ls -la artifacts
 
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Write release notes
         run: |
+          set -euo pipefail
           VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
-          else
-            TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
-          fi
-          NOTES=$(cat <<EOF
-          Voltex Launcher ${VERSION}
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-          Phase 1 — the launcher downloads and verifies Minecraft:
-          - official Mojang version manifest (`version_manifest_v2.json`)
-          - client jar, libraries, natives and asset objects with SHA-1 verification
+          # Quoted heredoc: nothing inside is expanded or executed. The version
+          # placeholder is filled in afterwards.
+          cat > notes.md <<'NOTES'
+          Voltex Launcher {VERSION}
+
+          Phase 1 - install pipeline:
+          - official Mojang version manifest (version_manifest_v2.json)
+          - client jar, libraries, natives and asset objects, all SHA-1 verified
           - live progress and log events streamed from Rust to the UI
           - Java detection with a per-version compatibility check
           - RAM allocation settings
 
           Downloads
           ---------
-          - `*_x64-setup.exe` — Windows installer (NSIS)
-          - `*_x64_en-US.msi` — Windows installer (MSI)
-          - `*_windows_portable.zip` — portable Windows build, just extract and run
-          - `*.deb` — Debian/Ubuntu package
-          - `*.AppImage` — portable Linux build
+          - *_x64-setup.exe: Windows installer (NSIS)
+          - *_x64_en-US.msi: Windows installer (MSI)
+          - *_windows_portable.zip: portable Windows build, extract and run
+          - *.deb: Debian/Ubuntu package
+          - *.AppImage: portable Linux build
+
+          Windows needs the Microsoft Edge WebView2 Runtime (preinstalled on
+          Windows 11 and current Windows 10; the installer can bootstrap it).
 
           Voltex Launcher is an unofficial project and is not affiliated with,
           endorsed by or connected to Mojang Studios or Microsoft.
-          EOF
-          )
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/* --clobber
+          NOTES
+
+          sed -i "s/{VERSION}/${VERSION}/g" notes.md
+          cat notes.md
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists - uploading assets"
+            gh release upload "$TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" artifacts/* \
-              --title "Voltex Launcher ${VERSION}" \
-              --notes "$NOTES" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Voltex Launcher $VERSION" \
+              --notes-file notes.md \
               --latest
           fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" || true
+
+      - name: Publish diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Release publish failure #$GITHUB_RUN_ID" \
+            --body "Release job failed for tag ${{ github.ref_name }}. Check run $GITHUB_RUN_ID." || true
