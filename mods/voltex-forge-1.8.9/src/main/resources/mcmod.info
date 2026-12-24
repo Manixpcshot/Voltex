@@ -3,7 +3,7 @@
     "modid": "voltexhud",
     "name": "Voltex HUD",
     "description": "FPS, CPS and WASD overlay with a Right Shift settings screen. Ships with Voltex Launcher.",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "mcversion": "1.8.9",
     "authorList": ["Voltex"],
     "credits": "Voltex Launcher. Unofficial; not affiliated with Mojang or Microsoft.",
