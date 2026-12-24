@@ -19,7 +19,8 @@ use crate::minecraft::version::{
 };
 use crate::net::{download_batch, fetch_bytes, sha1_hex, DownloadJob};
 
-const STAGE_TOTAL: u32 = 6;
+/// Stages of a vanilla install. A loader (Fabric / Forge) adds one more.
+pub const BASE_STAGES: u32 = 6;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +42,9 @@ pub struct InstallRequest<'a> {
     pub version_id: String,
     pub concurrency: usize,
     pub cancel: &'a AtomicBool,
+    /// True when a loader is installed right after this, on the same progress
+    /// bar. The run then reserves one more stage and does not report "finished".
+    pub loader_stage: bool,
 }
 
 pub async fn fetch_manifest(client: &reqwest::Client) -> Result<VersionManifest> {
@@ -106,7 +110,9 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
         version_id,
         concurrency,
         cancel,
+        loader_stage,
     } = request;
+    let stage_total = BASE_STAGES + if loader_stage { 1 } else { 0 };
 
     let started = Instant::now();
     let progress = Progress::new(app.clone());
@@ -116,7 +122,7 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
     check_cancelled(cancel)?;
 
     // ---------------------------------------------------------------- manifest
-    progress.begin_stage("manifest", 0, STAGE_TOTAL, 1, "version_manifest_v2.json");
+    progress.begin_stage("manifest", 0, stage_total, 1, "version_manifest_v2.json");
     log(app, "info", "Fetching the official version manifest from Mojang");
     let manifest = fetch_manifest(client).await?;
     let summary: VersionSummary = manifest
@@ -126,7 +132,7 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
     progress.advance(1, 0, &summary.id);
 
     // ------------------------------------------------------------ version json
-    progress.begin_stage("version", 1, STAGE_TOTAL, 1, &format!("{version_id}.json"));
+    progress.begin_stage("version", 1, stage_total, 1, &format!("{version_id}.json"));
     let version_bytes = fetch_bytes(client, &summary.url).await?;
     if let Some(expected) = &summary.sha1 {
         let actual = sha1_hex(&version_bytes);
@@ -144,7 +150,7 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
 
     // ------------------------------------------------------------ client jar
     check_cancelled(cancel)?;
-    progress.begin_stage("client", 2, STAGE_TOTAL, 1, &format!("{version_id}.jar"));
+    progress.begin_stage("client", 2, stage_total, 1, &format!("{version_id}.jar"));
     let client_artifact = version
         .downloads
         .as_ref()
@@ -170,7 +176,7 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
     progress.begin_stage(
         "libraries",
         3,
-        STAGE_TOTAL,
+        stage_total,
         library_jobs.len() as u64,
         format!("{} libraries", library_jobs.len()).as_str(),
     );
@@ -204,7 +210,7 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
     progress.begin_stage(
         "asset_index",
         4,
-        STAGE_TOTAL,
+        stage_total,
         1,
         &format!("{}.json", asset_index_ref.id),
     );
@@ -228,7 +234,7 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
     progress.begin_stage(
         "assets",
         5,
-        STAGE_TOTAL,
+        stage_total,
         total_assets,
         format!("{total_assets} assets").as_str(),
     );
@@ -258,7 +264,9 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
     downloaded_files += done as u32;
     skipped_files += skipped as u32;
 
-    progress.finish();
+    if !loader_stage {
+        progress.finish();
+    }
 
     let report = InstallReport {
         version_id: version_id.clone(),

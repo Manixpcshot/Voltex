@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::error::{LauncherError, Result};
-use crate::events::log;
+use crate::events::{log, Progress};
 use crate::minecraft::installer::{self, InstallReport, InstallRequest};
 use crate::minecraft::launch;
 use crate::minecraft::version::maven_path_from_name;
@@ -132,6 +132,9 @@ pub fn instance_dir(game_dir: &Path, id: &str) -> PathBuf {
 
 /// Installs the vanilla base, then the loader (Fabric or Forge), and prepares
 /// the instance folder with the HUD mod. `java` (Java 8) is needed for Forge.
+///
+/// The base and the loader share one progress bar: the base reports its own
+/// stages, the loader is the last stage, and "finished" is only sent at the end.
 pub async fn install(
     app: &AppHandle,
     client: &reqwest::Client,
@@ -152,24 +155,45 @@ pub async fn install(
         version_id: spec.base.to_string(),
         concurrency,
         cancel,
+        loader_stage: true,
     })
     .await?;
     let base_json = read_json(&installer::version_json_path(game_dir, spec.base))?;
 
-    let profile = match spec.forge_build {
+    let progress = Progress::new(app.clone());
+    let stage = installer::BASE_STAGES;
+    let stages = installer::BASE_STAGES + 1;
+
+    let (profile, loader_label) = match spec.forge_build {
         Some(build) => {
             let java = java.ok_or_else(|| LauncherError::Other("Java 8 is needed to install Forge".into()))?;
-            install_forge_profile(app, client, game_dir, spec, build, java).await?
+            progress.begin_stage("loader", stage, stages, 1, "Forge installer");
+            let profile = install_forge_profile(app, client, game_dir, spec, build, java, &progress).await?;
+            (profile, "Forge")
         }
         None => {
+            progress.begin_stage("loader", stage, stages, 1, "Fabric profile");
             log(app, "info", format!("Adding Fabric loader to {id}"));
             let loader = latest_fabric_loader(client, spec.base).await?;
-            fetch_json::<Value>(client, &format!("{FABRIC_META}/{}/{loader}/profile/json", spec.base)).await?
+            let profile = fetch_json::<Value>(
+                client,
+                &format!("{FABRIC_META}/{}/{loader}/profile/json", spec.base),
+            )
+            .await?;
+            progress.advance(1, 0, "Fabric profile");
+            (profile, "Fabric")
         }
     };
-    install_profile(app, client, game_dir, &id, &base_json, &profile, concurrency, cancel).await?;
+    let (done, skipped) =
+        install_profile(app, client, game_dir, &id, &base_json, &profile, concurrency, cancel, &progress).await?;
+    report.downloaded_files += done;
+    report.skipped_files += skipped;
 
+    progress.begin_stage("loader", stage, stages, 1, "Voltex HUD mod");
     ensure_mods(app, client, game_dir, spec).await?;
+    progress.advance(1, 0, "Voltex HUD mod");
+    log(app, "info", format!("{loader_label} build {id} is ready"));
+    progress.finish();
 
     report.version_id = id;
     installer::write_marker(game_dir, &report)?;
@@ -178,6 +202,7 @@ pub async fn install(
 
 /// Writes the merged version json, copies the client jar and natives under the
 /// build id, and downloads any loader library that is not on disk yet.
+/// Returns (downloaded, skipped) library counts.
 async fn install_profile(
     app: &AppHandle,
     client: &reqwest::Client,
@@ -187,7 +212,8 @@ async fn install_profile(
     profile: &Value,
     concurrency: usize,
     cancel: &AtomicBool,
-) -> Result<()> {
+    progress: &Progress,
+) -> Result<(u32, u32)> {
     let merged = merge_profile(base_json, profile, id)?;
 
     let version_dir = game_dir.join("versions").join(id);
@@ -215,11 +241,13 @@ async fn install_profile(
             Some(job)
         })
         .collect();
-    if !jobs.is_empty() {
-        log(app, "info", format!("Downloading {} loader libraries", jobs.len()));
-        download_batch(client, jobs, concurrency, None, cancel).await?;
+    if jobs.is_empty() {
+        return Ok((0, 0));
     }
-    Ok(())
+    log(app, "info", format!("Downloading {} loader libraries", jobs.len()));
+    progress.begin_stage("loader", installer::BASE_STAGES, installer::BASE_STAGES + 1, jobs.len() as u64, "loader libraries");
+    let (done, skipped) = download_batch(client, jobs, concurrency, Some(progress), cancel).await?;
+    Ok((done as u32, skipped as u32))
 }
 
 /// Downloads the pinned Forge installer, runs it headless into the game folder,
@@ -231,6 +259,7 @@ async fn install_forge_profile(
     spec: &Spec,
     build: &str,
     java: &Path,
+    progress: &Progress,
 ) -> Result<Value> {
     let expected = spec.forge_sha1.unwrap_or_default();
     let dir = game_dir.join("forge-installers");
@@ -254,6 +283,7 @@ async fn install_forge_profile(
         std::fs::write(&profiles, r#"{"profiles":{}}"#)?;
     }
 
+    progress.set_label("running the Forge installer (a few minutes)");
     log(app, "info", "Running the Forge installer. This can take a few minutes.");
     let java_path = java.to_path_buf();
     let jar_path = jar.clone();
@@ -270,6 +300,7 @@ async fn install_forge_profile(
     .await
     .map_err(|err| LauncherError::Other(format!("the Forge installer did not run: {err}")))??;
 
+    progress.advance(1, 0, "Forge installer finished");
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
