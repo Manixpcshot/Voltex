@@ -34,6 +34,8 @@ phase 2.
 
 ## Downloads
 
+Latest build: **[github.com/Manixpcshot/Voltex/releases/latest](https://github.com/Manixpcshot/Voltex/releases/latest)**
+
 Every tagged build publishes a GitHub release with:
 
 | Platform | Artifact |
