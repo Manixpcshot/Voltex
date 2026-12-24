@@ -33,7 +33,14 @@ jobs:
         with:
           gradle-version: "8.10"
       - name: Build
-        run: gradle build --no-daemon
+        run: gradle build --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: mods/voltex-fabric/gradle-build.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: voltex-hud-fabric-1.21.4
