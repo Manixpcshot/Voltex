@@ -78,12 +78,40 @@ impl Default for AppState {
     }
 }
 
+/// One manifest entry as the web view sees it. The manifest calls the type
+/// field `type`; over IPC it is `kind`, which the UI filters on.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionEntry {
+    pub id: String,
+    pub kind: String,
+    pub url: String,
+    pub time: String,
+    pub release_time: String,
+    pub sha1: Option<String>,
+    pub compliance_level: Option<u32>,
+}
+
+impl From<VersionSummary> for VersionEntry {
+    fn from(summary: VersionSummary) -> Self {
+        Self {
+            id: summary.id,
+            kind: summary.kind,
+            url: summary.url,
+            time: summary.time,
+            release_time: summary.release_time,
+            sha1: summary.sha1,
+            compliance_level: summary.compliance_level,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionsResponse {
     pub latest_release: String,
     pub latest_snapshot: String,
-    pub versions: Vec<VersionSummary>,
+    pub versions: Vec<VersionEntry>,
     /// `official`, `mirror` or `cache`.
     pub source: String,
     pub fetched_at: u64,
@@ -158,7 +186,12 @@ fn versions_response(snapshot: ManifestSnapshot) -> VersionsResponse {
     VersionsResponse {
         latest_release: snapshot.manifest.latest.release,
         latest_snapshot: snapshot.manifest.latest.snapshot,
-        versions: snapshot.manifest.versions,
+        versions: snapshot
+            .manifest
+            .versions
+            .into_iter()
+            .map(VersionEntry::from)
+            .collect(),
         source: snapshot.source,
         fetched_at: snapshot.fetched_at,
         notice: snapshot.notice,
@@ -365,4 +398,26 @@ fn open_in_file_manager(path: &std::path::Path) -> Result<()> {
         .spawn()
         .map_err(|err| LauncherError::Other(format!("could not open {path:?}: {err}")))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_entries_use_kind_key() {
+        let entry = VersionEntry {
+            id: "1.8".into(),
+            kind: "release".into(),
+            url: String::new(),
+            time: String::new(),
+            release_time: String::new(),
+            sha1: None,
+            compliance_level: None,
+        };
+        let value = serde_json::to_value(&entry).unwrap();
+        assert_eq!(value["kind"], "release");
+        assert!(value.get("type").is_none());
+        assert!(value.get("releaseTime").is_some());
+    }
 }
