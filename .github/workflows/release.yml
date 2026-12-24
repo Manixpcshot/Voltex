@@ -115,6 +115,10 @@ jobs:
   mods:
     name: Voltex HUD mods
     uses: ./.github/workflows/mods.yml
+    # A reusable workflow cannot get more permissions than its caller grants.
+    permissions:
+      contents: read
+      pull-requests: write
 
   publish:
     name: Publish GitHub release
