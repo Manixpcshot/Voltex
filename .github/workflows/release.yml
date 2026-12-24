@@ -171,25 +171,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          TAG="${{ github.ref_name }}"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists - uploading assets"
-            gh release upload "$TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" artifacts/* \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "Voltex Launcher $VERSION" \
-              --notes-file notes.md \
-              --latest
-          fi
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" || true
+          create_release() {
+            set -euxo pipefail
+            TAG="${{ github.ref_name }}"
+            echo "TAG=$TAG VERSION=${VERSION:-unset}"
+            ls -la artifacts
+            gh --version
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $TAG already exists - uploading assets"
+              gh release upload "$TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              gh release create "$TAG" artifacts/* \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "Voltex Launcher $VERSION" \
+                --notes-file notes.md \
+                --latest
+            fi
+          }
+          create_release 2>&1 | tee release.log
 
       - name: Publish diagnostics
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          {
+            echo "Release job failed for tag ${{ github.ref_name }} (run $GITHUB_RUN_ID)."
+            echo '```'
+            tail -n 120 release.log 2>/dev/null || echo "no release.log"
+            echo '```'
+          } > release-diagnostics.md
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Release publish failure #$GITHUB_RUN_ID" \
-            --body "Release job failed for tag ${{ github.ref_name }}. Check run $GITHUB_RUN_ID." || true
+            --body-file release-diagnostics.md || true
