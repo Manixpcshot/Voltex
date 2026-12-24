@@ -7,6 +7,7 @@ mod commands;
 mod error;
 mod events;
 mod java;
+mod java_runtime;
 mod minecraft;
 mod net;
 mod paths;
@@ -38,6 +39,7 @@ pub fn run() {
             commands::check_for_update,
             commands::install_update,
             commands::open_release_page,
+            commands::launch_game,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Voltex Launcher");

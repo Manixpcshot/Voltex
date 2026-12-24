@@ -22,6 +22,8 @@ pub struct Settings {
     pub last_version: Option<String>,
     pub show_snapshots: bool,
     pub close_launcher_on_start: bool,
+    /// Offline player name (3-16 letters, digits or `_`).
+    pub player_name: String,
 }
 
 impl Default for Settings {
@@ -37,6 +39,7 @@ impl Default for Settings {
             last_version: None,
             show_snapshots: false,
             close_launcher_on_start: false,
+            player_name: "Player".to_string(),
         }
     }
 }
@@ -66,6 +69,13 @@ impl Settings {
             self.ram_min_mb = self.ram_max_mb;
         }
         self.download_concurrency = self.download_concurrency.clamp(1, 32);
+        let name: String = self
+            .player_name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .take(16)
+            .collect();
+        self.player_name = if name.is_empty() { "Player".to_string() } else { name };
         if self.language != "en" && self.language != "fa" {
             self.language = "en".to_string();
         }

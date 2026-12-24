@@ -15,6 +15,8 @@ use crate::minecraft::assets::AssetIndex;
 use crate::minecraft::installer::{self, InstallReport, InstalledVersion};
 use crate::minecraft::manifest;
 use crate::minecraft::manifest::{ManifestSnapshot, VersionSummary};
+use crate::minecraft::launch;
+use crate::java_runtime;
 use crate::minecraft::version::VersionDetail;
 use crate::paths;
 use crate::updater;
@@ -29,6 +31,7 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub installing: Arc<AtomicBool>,
     pub cancel: Arc<AtomicBool>,
+    pub game_running: Arc<AtomicBool>,
     manifest: Mutex<Option<(Instant, ManifestSnapshot)>>,
 }
 
@@ -39,6 +42,7 @@ impl AppState {
             settings: Mutex::new(settings::load_or_default()),
             installing: Arc::new(AtomicBool::new(false)),
             cancel: Arc::new(AtomicBool::new(false)),
+            game_running: Arc::new(AtomicBool::new(false)),
             manifest: Mutex::new(None),
         }
     }
@@ -349,6 +353,140 @@ pub async fn get_java_requirement(state: State<'_, AppState>, version_id: String
     let game_dir = settings.game_dir_path()?;
     let version = installer::load_version_json(&state.client, &game_dir, &version_id).await?;
     Ok(version.required_java_major())
+}
+
+// ---------------------------------------------------------------------- launch
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameState {
+    pub running: bool,
+    pub exit_code: Option<i32>,
+    pub version_id: String,
+}
+
+pub const EVENT_GAME: &str = "voltex://game";
+
+fn emit_game_state(app: &AppHandle, running: bool, exit_code: Option<i32>, version_id: &str) {
+    use tauri::Emitter;
+    let _ = app.emit(
+        EVENT_GAME,
+        GameState {
+            running,
+            exit_code,
+            version_id: version_id.to_string(),
+        },
+    );
+}
+
+/// Finds a java for `major`: a managed runtime, then a system install that
+/// satisfies the version, then a fresh download.
+async fn resolve_java(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    custom: Option<String>,
+    major: u32,
+) -> Result<std::path::PathBuf> {
+    if let Some(path) = java_runtime::find_managed(major) {
+        return Ok(path);
+    }
+    let found = tauri::async_runtime::spawn_blocking(move || java::detect(custom.as_deref(), major))
+        .await
+        .map_err(|err| LauncherError::Other(format!("java detection failed: {err}")))?;
+    if let Some(install) = found.into_iter().find(|install| install.meets_requirement) {
+        return Ok(std::path::PathBuf::from(install.path));
+    }
+    log(app, "info", format!("No Java {major}+ found on this PC, downloading one"));
+    java_runtime::download(app, client, major).await
+}
+
+#[tauri::command]
+pub async fn launch_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    version_id: String,
+) -> Result<()> {
+    if state.game_running.swap(true, Ordering::SeqCst) {
+        return Err(LauncherError::Other("the game is already running".into()));
+    }
+    let outcome = start_game(&app, &state, &version_id).await;
+    if outcome.is_err() {
+        state.game_running.store(false, Ordering::SeqCst);
+    }
+    outcome
+}
+
+async fn start_game(app: &AppHandle, state: &State<'_, AppState>, version_id: &str) -> Result<()> {
+    let settings = state.settings_snapshot();
+    let game_dir = settings.game_dir_path()?;
+    if !launch::client_jar_path(&game_dir, version_id).is_file() {
+        return Err(LauncherError::NotFound(format!(
+            "{version_id} is not installed yet — download it in Versions first"
+        )));
+    }
+    let version = installer::load_version_json(&state.client, &game_dir, version_id).await?;
+    let major = version.required_java_major();
+    let java = resolve_java(app, &state.client, settings.java_path.clone(), major).await?;
+
+    let context = crate::minecraft::version::RuleContext::current();
+    let argv = launch::build_arguments(
+        &version,
+        &context,
+        &launch::LaunchOptions {
+            game_dir: &game_dir,
+            player_name: &settings.player_name,
+            ram_min_mb: settings.ram_min_mb,
+            ram_max_mb: settings.ram_max_mb,
+            extra_jvm_args: &settings.jvm_args,
+        },
+    )?;
+
+    std::fs::create_dir_all(&game_dir).ok();
+    log(
+        app,
+        "info",
+        format!("Starting Minecraft {version_id} as {} with {}", settings.player_name, java.display()),
+    );
+    let mut child = crate::proc::command(&java)
+        .args(&argv)
+        .current_dir(&game_dir)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|err| LauncherError::Other(format!("could not start java: {err}")))?;
+
+    emit_game_state(app, true, None, version_id);
+    if let Some(stdout) = child.stdout.take() {
+        forward_output(app.clone(), stdout, "info");
+    }
+    if let Some(stderr) = child.stderr.take() {
+        forward_output(app.clone(), stderr, "warn");
+    }
+
+    let running = state.game_running.clone();
+    let app_for_exit = app.clone();
+    let version_for_exit = version_id.to_string();
+    std::thread::spawn(move || {
+        let code = child.wait().ok().and_then(|status| status.code());
+        running.store(false, Ordering::SeqCst);
+        log(
+            &app_for_exit,
+            if code == Some(0) { "success" } else { "warn" },
+            format!("Minecraft exited (code {})", code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())),
+        );
+        emit_game_state(&app_for_exit, false, code, &version_for_exit);
+    });
+    Ok(())
+}
+
+fn forward_output(app: AppHandle, stream: impl std::io::Read + Send + 'static, level: &'static str) {
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        let reader = std::io::BufReader::new(stream);
+        for line in reader.lines().map_while(std::result::Result::ok) {
+            log(&app, level, line);
+        }
+    });
 }
 
 // ------------------------------------------------------------------------- shell

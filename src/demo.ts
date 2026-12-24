@@ -155,6 +155,7 @@ function defaultSettings(): Settings {
     gameDir: "C:\\Users\\Player\\AppData\\Roaming\\Voltex\\minecraft",
     downloadConcurrency: 12,
     jvmArgs: "",
+    playerName: "Player",
     lastVersion: "1.21.4",
     showSnapshots: false,
     closeLauncherOnStart: false,
@@ -301,6 +302,8 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
         canSelfInstall: false,
         installerSize: 0,
       } satisfies UpdateInfo as unknown as T;
+    case "launch_game":
+      return undefined as unknown as T;
     case "install_update":
     case "open_release_page":
       return undefined as unknown as T;

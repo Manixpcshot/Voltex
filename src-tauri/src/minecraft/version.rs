@@ -33,6 +33,9 @@ pub struct VersionJson {
     pub inherits_from: Option<String>,
     #[serde(default)]
     pub arguments: Option<serde_json::Value>,
+    /// Pre-1.13 argument string, e.g. `--username ${auth_player_name} ...`.
+    #[serde(default)]
+    pub minecraft_arguments: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
