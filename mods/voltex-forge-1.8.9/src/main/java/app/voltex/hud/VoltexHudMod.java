@@ -40,15 +40,16 @@ public final class VoltexHudMod {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
+        Minecraft mc = Minecraft.getMinecraft();
         boolean left = Mouse.isButtonDown(0);
         boolean right = Mouse.isButtonDown(1);
-        if ((left && !prevLeft) || (right && !prevRight)) {
+        // Clicks inside the Voltex menu or HUD editor are not game clicks.
+        if (mc.currentScreen == null && ((left && !prevLeft) || (right && !prevRight))) {
             HudElement.recordClick();
         }
         prevLeft = left;
         prevRight = right;
 
-        Minecraft mc = Minecraft.getMinecraft();
         while (openKey.isPressed()) {
             if (mc.currentScreen == null) {
                 mc.displayGuiScreen(new VoltexGui());

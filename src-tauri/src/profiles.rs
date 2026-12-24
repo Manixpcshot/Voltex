@@ -4,6 +4,7 @@
 //! copied into the folder the game actually runs from. Stored in
 //! `<config dir>/profiles.json`.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -82,23 +83,62 @@ pub fn run_dir_for(game_dir: &Path, version_id: &str) -> PathBuf {
     }
 }
 
-/// Copies the profile's mod jars into `run_dir/mods`. Existing files with the
-/// same name are overwritten; the HUD mod and Fabric API are never touched.
-pub fn sync_mods(game_dir: &Path, profile: &Profile, run_dir: &Path) -> Result<usize> {
-    let source = profile_mods_dir(game_dir, &profile.id);
+/// Jar names that any profile for this version may have copied into a run folder.
+pub fn known_jars(store: &ProfileStore, version_id: &str) -> HashSet<String> {
+    store
+        .profiles
+        .iter()
+        .filter(|p| p.version_id == version_id)
+        .flat_map(|p| p.mods.iter().map(|m| m.file_name.clone()))
+        .collect()
+}
+
+/// Makes `run_dir/mods` hold exactly the jars of `profile` (none when `None`).
+/// Jars listed in `known` that the profile does not use are removed, so mods
+/// from a previously active profile never stay loaded. The HUD mod and Fabric
+/// API are never in `known`, so they are left alone.
+pub fn sync_mods(
+    game_dir: &Path,
+    profile: Option<&Profile>,
+    known: &HashSet<String>,
+    run_dir: &Path,
+) -> Result<usize> {
     let target = run_dir.join("mods");
     std::fs::create_dir_all(&target)?;
 
-    let mut copied = 0;
-    for installed in &profile.mods {
-        let from = source.join(&installed.file_name);
-        if !from.is_file() {
-            continue;
+    let wanted: HashSet<String> = profile
+        .map(|p| p.mods.iter().map(|m| m.file_name.clone()).collect())
+        .unwrap_or_default();
+    for name in known {
+        if !wanted.contains(name) {
+            let _ = std::fs::remove_file(target.join(name));
         }
-        std::fs::copy(&from, target.join(&installed.file_name))?;
-        copied += 1;
+    }
+
+    let mut copied = 0;
+    if let Some(profile) = profile {
+        let source = profile_mods_dir(game_dir, &profile.id);
+        for installed in &profile.mods {
+            let from = source.join(&installed.file_name);
+            if !from.is_file() {
+                continue;
+            }
+            std::fs::copy(&from, target.join(&installed.file_name))?;
+            copied += 1;
+        }
     }
     Ok(copied)
+}
+
+/// Applies the profile (or none) to the folder the game runs from for `version_id`.
+pub fn apply_to_run_dir(
+    game_dir: &Path,
+    store: &ProfileStore,
+    profile: Option<&Profile>,
+    version_id: &str,
+) -> Result<usize> {
+    let known = known_jars(store, version_id);
+    sync_mods(game_dir, profile, &known, &run_dir_for(game_dir, version_id))
 }
 
 /// Removes a jar from the profile folder and from the launch folder.
