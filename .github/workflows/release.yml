@@ -114,6 +114,9 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: [windows, linux]
+    # Only a tag publishes; a manual dispatch just verifies that every bundle
+    # still builds.
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
