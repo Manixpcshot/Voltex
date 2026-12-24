@@ -56,6 +56,9 @@ export default function App() {
   const [gameRunning, setGameRunning] = useState(false);
   const [gameStartedAt, setGameStartedAt] = useState<number | null>(null);
   const [playtime, setPlaytime] = useState<PlaytimeMap>({});
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings?.theme ?? "violet";
+  }, [settings?.theme]);
   const [exclusive, setExclusive] = useState<ExclusiveVersion[]>([]);
   const [accounts, setAccounts] = useState<AccountStore | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);

@@ -163,6 +163,7 @@ function defaultSettings(): Settings {
     jvmArgs: "",
     playerName: "Player",
     onPlay: "minimize",
+    theme: "violet",
     lastVersion: "1.21.4",
     showSnapshots: false,
     closeLauncherOnStart: false,

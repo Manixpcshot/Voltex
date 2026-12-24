@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import type { JavaInstallation, Settings, SystemInfo } from "../api";
-import type { Language } from "../i18n";
+import { THEME_IDS, type JavaInstallation, type Settings, type SystemInfo } from "../api";
+import type { Language, TranslationKey } from "../i18n";
 import { LANGUAGES } from "../i18n";
 import { useI18n } from "../language";
 import { IconCheck, IconFolder, IconRefresh } from "./Icons";
@@ -59,6 +59,34 @@ export function SettingsView({
 
   return (
     <>
+      <section className="card">
+        <div className="card__head">
+          <span className="card__title">{t("settings.theme")}</span>
+          <span className="card__hint">{t("settings.themeHint")}</span>
+        </div>
+        <div className="theme-grid" role="group">
+          {THEME_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`theme-card${draft.theme === id ? " theme-card--active" : ""}`}
+              aria-pressed={draft.theme === id}
+              onClick={() => {
+                // Preview immediately; the choice is saved with the other settings.
+                document.documentElement.dataset.theme = id;
+                update("theme", id);
+              }}
+            >
+              <span className={`theme-card__swatch theme-card__swatch--${id}`} aria-hidden="true">
+                <span className="theme-card__bar" />
+                <span className="theme-card__dot" />
+              </span>
+              <span className="theme-card__name">{t(`theme.${id}` as TranslationKey)}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className="card">
         <div className="card__head">
           <span className="card__title">{t("settings.language")}</span>
