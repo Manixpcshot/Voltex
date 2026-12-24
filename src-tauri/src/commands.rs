@@ -333,6 +333,7 @@ async fn run_install(app: &AppHandle, state: &State<'_, AppState>, version_id: &
                 version_id: version_id.to_string(),
                 concurrency,
                 cancel: &state.cancel,
+                loader_stage: false,
             })
             .await?,
             version_id.to_string(),
