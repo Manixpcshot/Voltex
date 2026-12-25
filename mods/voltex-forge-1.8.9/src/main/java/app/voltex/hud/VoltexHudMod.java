@@ -15,7 +15,7 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 /** Voltex HUD for Forge 1.8.9: FPS / CPS / WASD overlay, a customizable menu and a HUD editor. */
-@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.2.0",
+@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.3.0",
         clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class VoltexHudMod {
     private static boolean prevLeft;
@@ -41,6 +41,7 @@ public final class VoltexHudMod {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
+        HudElement.tickPlayer(mc.thePlayer);
         boolean left = Mouse.isButtonDown(0);
         boolean right = Mouse.isButtonDown(1);
         // Clicks inside the Voltex menu or HUD editor are not game clicks.

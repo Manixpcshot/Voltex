@@ -11,7 +11,8 @@ import java.util.List;
 /** The Voltex menu (Right Shift). Sidebar tabs, animated panel, sliders and theme chips. */
 public final class VoltexGui extends GuiScreen {
     private static final String[] TABS = {"Modules", "Layout", "Appearance", "Motion"};
-    private static final String[] MODULE_LABELS = {"FPS counter", "CPS counter", "WASD keys"};
+    private static final String[] MODULE_LABELS = {
+            "FPS counter", "CPS counter", "WASD keys", "Ping", "Coordinates", "Speed", "Clock"};
     private static final int HEADER = 30;
     private static final int SIDEBAR = 96;
     private static final int ROW = 22;
@@ -129,16 +130,20 @@ public final class VoltexGui extends GuiScreen {
                 Ui.fade(Theme.muted(), open), false);
     }
 
+    /** Modules in two columns, then the two global switches. */
     private void drawModules(int x, int y, int w, HudConfig cfg, float open) {
-        boolean[] values = {cfg.visible[0], cfg.visible[1], cfg.visible[2]};
+        int colW = (w - 6) / 2;
         for (int i = 0; i < MODULE_LABELS.length; i++) {
             final int index = i;
-            toggleRow(x, y + i * ROW, w, "mod" + i, MODULE_LABELS[i], values[i],
+            int cx = x + (i % 2) * (colW + 6);
+            int cy = y + (i / 2) * ROW;
+            toggleRow(cx, cy, colW, "mod" + i, MODULE_LABELS[i], cfg.visible[index],
                     () -> cfg.visible[index] = !cfg.visible[index], open);
         }
-        toggleRow(x, y + 3 * ROW, w, "bg", "Background", cfg.background,
+        int row = (MODULE_LABELS.length + 1) / 2;
+        toggleRow(x, y + row * ROW + 6, colW, "bg", "Background", cfg.background,
                 () -> cfg.background = !cfg.background, open);
-        toggleRow(x, y + 4 * ROW, w, "shadow", "Text shadow", cfg.shadow,
+        toggleRow(x + colW + 6, y + row * ROW + 6, colW, "shadow", "Text shadow", cfg.shadow,
                 () -> cfg.shadow = !cfg.shadow, open);
     }
 
