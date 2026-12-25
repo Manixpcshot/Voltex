@@ -22,10 +22,10 @@ public final class HudConfig {
     private static final HudConfig INSTANCE = new HudConfig();
 
     /** Per element (indexed by HudElement ordinal). */
-    public final boolean[] visible = {true, true, true};
+    public final boolean[] visible = HudElement.DEFAULT_VISIBLE.clone();
     /** Top-left corner as a fraction of the free space on screen (0..1). */
-    public final float[] posX = {0.01f, 0.01f, 0.01f};
-    public final float[] posY = {0.01f, 0.07f, 0.13f};
+    public final float[] posX = new float[HudElement.values().length];
+    public final float[] posY = new float[HudElement.values().length];
 
     public boolean background = true;
     public boolean shadow = true;
@@ -36,6 +36,10 @@ public final class HudConfig {
     public int animSpeed = 5;
 
     private HudConfig() {
+        for (int i = 0; i < posX.length; i++) {
+            posX[i] = 0.01f + 0.2f * (i / 4);
+            posY[i] = 0.01f + 0.06f * (i % 4);
+        }
     }
 
     public static HudConfig get() {
@@ -49,9 +53,9 @@ public final class HudConfig {
     public void resetLayout() {
         for (HudElement element : HudElement.values()) {
             int i = element.ordinal();
-            visible[i] = true;
-            posX[i] = 0.01f;
-            posY[i] = 0.01f + 0.06f * i;
+            visible[i] = HudElement.DEFAULT_VISIBLE[i];
+            posX[i] = 0.01f + 0.2f * (i / 4);
+            posY[i] = 0.01f + 0.06f * (i % 4);
         }
     }
 
@@ -70,7 +74,7 @@ public final class HudConfig {
         for (HudElement element : HudElement.values()) {
             int i = element.ordinal();
             String key = element.key();
-            c.visible[i] = bool(props, key, true);
+            c.visible[i] = bool(props, key, HudElement.DEFAULT_VISIBLE[i]);
             c.posX[i] = clampF(num(props, key + ".x", c.posX[i]));
             c.posY[i] = clampF(num(props, key + ".y", c.posY[i]));
         }

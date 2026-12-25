@@ -1,24 +1,40 @@
 package app.voltex.hud;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.client.renderer.GlStateManager;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.Date;
 import java.util.Deque;
+import java.util.Locale;
 
-/** The HUD widgets: FPS, CPS and WASD. Positions are stored as fractions of the free screen space. */
+/**
+ * The HUD widgets. Positions are stored as fractions of the free screen space.
+ * The enum order is part of the saved config layout: append new entries only.
+ */
 enum HudElement {
-    FPS, CPS, WASD;
+    FPS, CPS, WASD, PING, COORDS, SPEED, CLOCK;
+
+    /** Shown by default. Others are opt-in from the menu. */
+    static final boolean[] DEFAULT_VISIBLE = {true, true, true, false, false, false, false};
 
     private static final long WINDOW_MS = 1000L;
     private static final int PAD = 4;
     private static final int KEY_SPACING = 12;
     private static final Deque<Long> CLICKS = new ArrayDeque<Long>();
 
+    private static boolean speedReady;
+    private static double lastX;
+    private static double lastZ;
+    private static double bps;
+
     String key() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 
     /** Called once per mouse-button press (not per tick). */
@@ -34,12 +50,58 @@ enum HudElement {
         return CLICKS.size();
     }
 
+    /** Called every client tick. Speed is measured in blocks per second on the ground plane. */
+    static void tickPlayer(EntityPlayerSP player) {
+        if (player == null) {
+            speedReady = false;
+            return;
+        }
+        if (speedReady) {
+            double dx = player.posX - lastX;
+            double dz = player.posZ - lastZ;
+            // A jump of more than 10 blocks in one tick is a teleport, not movement.
+            bps = Math.sqrt(dx * dx + dz * dz) * 20.0;
+            if (bps > 200.0) {
+                bps = 0.0;
+            }
+        }
+        lastX = player.posX;
+        lastZ = player.posZ;
+        speedReady = true;
+    }
+
+    private static String ping() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.getNetHandler() == null || mc.thePlayer == null) {
+            return "Ping --";
+        }
+        NetworkPlayerInfo info = mc.getNetHandler().getPlayerInfo(mc.thePlayer.getUniqueID());
+        if (info == null) {
+            return "Ping --";
+        }
+        return "Ping " + info.getResponseTime() + " ms";
+    }
+
     private String text() {
+        Minecraft mc = Minecraft.getMinecraft();
         switch (this) {
             case FPS:
                 return "FPS " + Minecraft.getDebugFPS();
             case CPS:
                 return "CPS " + cps();
+            case PING:
+                return ping();
+            case COORDS:
+                if (mc.thePlayer == null) {
+                    return "XYZ --";
+                }
+                return "XYZ " + (int) Math.floor(mc.thePlayer.posX) + " "
+                        + (int) Math.floor(mc.thePlayer.posY) + " "
+                        + (int) Math.floor(mc.thePlayer.posZ);
+            case SPEED:
+                return String.format(Locale.ROOT, "%.1f BPS", bps);
+            case CLOCK:
+                return new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date());
             default:
                 return "";
         }
