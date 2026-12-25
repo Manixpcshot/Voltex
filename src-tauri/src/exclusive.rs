@@ -7,9 +7,7 @@
 //! folder (`instances/<id>`), so its mods never reach vanilla versions.
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -24,6 +22,8 @@ use crate::net::{download_batch, download_file, fetch_bytes, fetch_json, sha1_he
 
 const FABRIC_META: &str = "https://meta.fabricmc.net/v2/versions/loader";
 const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/";
+/// Default host for a library that does not name its own url (Minecraft/Forge libraries).
+const MOJANG_LIBRARIES: &str = "https://libraries.minecraft.net/";
 const RELEASE_BASE: &str = "https://github.com/Manixpcshot/Voltex/releases/download";
 /// File name of the HUD jar inside an instance's mods folder.
 const MOD_FILE: &str = "voltex-hud.jar";
@@ -136,8 +136,6 @@ pub fn instance_dir(game_dir: &Path, id: &str) -> PathBuf {
 const STAGE_TOTAL: u32 = installer::BASE_STAGES + 2;
 const LOADER_STAGE: u32 = installer::BASE_STAGES;
 const MODS_STAGE: u32 = installer::BASE_STAGES + 1;
-/// The Forge installer normally takes 1–3 minutes; past this it is stopped.
-const FORGE_INSTALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 /// Installs the vanilla base, then the loader (Fabric or Forge), and prepares
 /// the instance folder with the HUD mod. `java` (Java 8) is needed for Forge.
@@ -174,10 +172,11 @@ pub async fn install(
 
     let (profile, loader_label) = match spec.forge_build {
         Some(build) => {
-            let java = java.ok_or_else(|| LauncherError::Other("Java 8 is needed to install Forge".into()))?;
-            progress.begin_stage("loader", LOADER_STAGE, stages, 1, "Forge installer");
-            let profile =
-                install_forge_profile(app, client, game_dir, spec, build, java, &progress, cancel).await?;
+            if java.is_none() {
+                return Err(LauncherError::Other("Java 8 is needed to install Forge".into()));
+            }
+            progress.begin_stage("loader", LOADER_STAGE, stages, 1, "Forge");
+            let profile = install_forge_profile(app, client, game_dir, spec, build, &progress, cancel).await?;
             (profile, "Forge")
         }
         None => {
@@ -259,15 +258,19 @@ async fn install_profile(
     Ok((done as u32, skipped as u32))
 }
 
-/// Downloads the pinned Forge installer, runs it headless into the game folder,
-/// and returns the version json it created for this base version.
+/// Installs the pinned Forge build without running the installer's command line.
+///
+/// Forge 1.8.x installers carry their own profile: `install_profile.json` holds
+/// the version json (`versionInfo`) and `install.filePath` names the universal
+/// jar inside the zip. The installer's `--installClient` option is not accepted
+/// by this release (it fails with "not a recognized option"), so we read the
+/// jar directly. Returns the version json; the caller does the libraries.
 async fn install_forge_profile(
     app: &AppHandle,
     client: &reqwest::Client,
     game_dir: &Path,
     spec: &Spec,
     build: &str,
-    java: &Path,
     progress: &Progress,
     cancel: &AtomicBool,
 ) -> Result<Value> {
@@ -281,6 +284,9 @@ async fn install_forge_profile(
         progress.set_label("downloading the Forge installer");
         log(app, "info", format!("Downloading the Forge {build} installer"));
         let bytes = fetch_bytes(client, &url).await?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(LauncherError::Cancelled);
+        }
         let actual = sha1_hex(&bytes);
         if actual != expected {
             return Err(LauncherError::Checksum { path: url, expected: expected.to_string(), actual });
@@ -288,100 +294,69 @@ async fn install_forge_profile(
         std::fs::write(&jar, &bytes)?;
     }
 
-    // The installer insists on a launcher_profiles.json; an empty one is enough.
-    let profiles = game_dir.join("launcher_profiles.json");
-    if !profiles.exists() {
-        std::fs::write(&profiles, r#"{"profiles":{}}"#)?;
-    }
-
-    progress.set_label("running the Forge installer");
-    log(app, "info", "Running the Forge installer. This can take a few minutes.");
-    let log_path = dir.join(format!("forge-{build}-install.log"));
-    let status = run_forge_installer(java, &jar, game_dir, &log_path, progress, cancel).await?;
-
-    progress.advance(1, 0, "Forge installer finished");
-    let text = std::fs::read_to_string(&log_path).unwrap_or_default();
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
-    for line in lines.iter().rev().take(12).rev() {
-        log(app, "info", line.to_string());
-    }
-    if !status.success() {
-        let last = lines.last().copied().unwrap_or("no output, see the forge-installers folder");
-        return Err(LauncherError::Other(format!("the Forge installer failed ({status}): {last}")));
-    }
-    find_forge_version(game_dir, spec.base, build)
+    progress.set_label("reading the Forge installer");
+    let version = extract_forge_installer(&jar, game_dir)?;
+    progress.advance(1, 0, "Forge installer read");
+    log(app, "info", format!("Forge {build} read from the installer"));
+    Ok(version)
 }
 
-/// Runs the installer with its output sent to a log file (a full pipe would
-/// block the child). Shows elapsed time, honours Cancel and stops after the timeout.
-async fn run_forge_installer(
-    java: &Path,
-    jar: &Path,
-    game_dir: &Path,
-    log_path: &Path,
-    progress: &Progress,
-    cancel: &AtomicBool,
-) -> Result<std::process::ExitStatus> {
-    let log_file = std::fs::File::create(log_path)?;
-    let log_copy = log_file.try_clone()?;
-    let mut child = crate::proc::command(java)
-        .arg("-jar")
-        .arg(jar)
-        .arg("--installClient")
-        .arg(game_dir)
-        .current_dir(game_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(log_file))
-        .stderr(Stdio::from(log_copy))
-        .spawn()
-        .map_err(|err| LauncherError::Other(format!("could not start the Forge installer: {err}")))?;
+/// Copies the universal jar into `libraries/` and returns the version json from
+/// the installer's `install_profile.json`.
+fn extract_forge_installer(jar: &Path, game_dir: &Path) -> Result<Value> {
+    use std::io::Read;
 
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
-        }
-        if cancel.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(LauncherError::Cancelled);
-        }
-        if started.elapsed() > FORGE_INSTALL_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(LauncherError::Other(
-                "the Forge installer ran for more than 20 minutes and was stopped".into(),
-            ));
-        }
-        progress.set_label(format!("running the Forge installer · {}s", started.elapsed().as_secs()));
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-}
+    let file = std::fs::File::open(jar)?;
+    let mut archive = zip::ZipArchive::new(file)?;
 
-/// Finds the version json the Forge installer wrote, e.g.
-/// `1.8.9-forge1.8.9-11.15.1.2318-1.8.9`. The exact name is checked first.
-fn find_forge_version(game_dir: &Path, base: &str, build: &str) -> Result<Value> {
-    let direct = format!("{base}-forge{build}");
-    let direct_path = installer::version_json_path(game_dir, &direct);
-    if direct_path.is_file() {
-        return read_json(&direct_path);
-    }
-    // Fallback: any Forge version for this base version that inherits from it.
-    for entry in std::fs::read_dir(game_dir.join("versions"))?.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with(&format!("{base}-forge")) {
-            continue;
+    let profile: Value = {
+        let mut entry = archive.by_name("install_profile.json").map_err(|_| {
+            LauncherError::Other("this Forge installer has no install_profile.json".into())
+        })?;
+        let mut text = String::new();
+        entry.read_to_string(&mut text)?;
+        serde_json::from_str(&text)?
+    };
+
+    let install = profile
+        .get("install")
+        .ok_or_else(|| LauncherError::Other("unsupported Forge installer layout".into()))?;
+    let coordinate = install
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| LauncherError::Other("the Forge installer does not name its library".into()))?;
+    let file_path = install
+        .get("filePath")
+        .and_then(Value::as_str)
+        .ok_or_else(|| LauncherError::Other("the Forge installer does not name its jar".into()))?;
+    let mut version = profile
+        .get("versionInfo")
+        .cloned()
+        .ok_or_else(|| LauncherError::Other("the Forge installer has no version json".into()))?;
+
+    let dest = game_dir.join("libraries").join(maven_path_from_name(coordinate));
+    if !dest.is_file() {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
         }
-        if let Ok(value) = read_json(&entry.path().join(format!("{name}.json"))) {
-            let inherits = value.get("inheritsFrom").and_then(Value::as_str);
-            if inherits == Some(base) || inherits.is_none() && value.get("minecraftArguments").is_some() {
-                return Ok(value);
+        let mut entry = archive.by_name(file_path).map_err(|_| {
+            LauncherError::Other(format!("the Forge installer has no {file_path}"))
+        })?;
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        std::fs::write(&dest, bytes)?;
+    }
+    // Forge's own libraries are downloaded from Mojang's host when no url is given.
+    if let Some(libs) = version.get_mut("libraries").and_then(Value::as_array_mut) {
+        for lib in libs.iter_mut() {
+            if let Some(obj) = lib.as_object_mut() {
+                if !obj.contains_key("url") {
+                    obj.insert("url".to_string(), json!(MOJANG_LIBRARIES));
+                }
             }
         }
     }
-    Err(LauncherError::Other(format!(
-        "the Forge installer did not create the version {direct}. Check the log in the forge-installers folder."
-    )))
+    Ok(version)
 }
 
 /// Makes sure the instance has the pinned Fabric API and a HUD jar of this
