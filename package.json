@@ -1,7 +1,7 @@
 {
   "name": "voltex-launcher",
   "private": true,
-  "version": "0.8.11",
+  "version": "0.8.12",
   "description": "Voltex Launcher - an unofficial, open-source Minecraft launcher built with Tauri 2 + React + TypeScript",
   "type": "module",
   "scripts": {

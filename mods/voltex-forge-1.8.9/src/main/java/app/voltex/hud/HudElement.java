@@ -46,15 +46,21 @@ enum HudElement {
 
     /** Called once per mouse-button press (not per tick). */
     static void recordClick() {
-        CLICKS.addLast(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        CLICKS.addLast(now);
+        // Prune here too: when the CPS element is hidden, cps() never runs and the list would grow forever.
+        pruneClicks(now);
     }
 
     static int cps() {
-        long now = System.currentTimeMillis();
+        pruneClicks(System.currentTimeMillis());
+        return CLICKS.size();
+    }
+
+    private static void pruneClicks(long now) {
         while (!CLICKS.isEmpty() && now - CLICKS.peekFirst() > WINDOW_MS) {
             CLICKS.pollFirst();
         }
-        return CLICKS.size();
     }
 
     /** Called every client tick. Speed is measured in blocks per second on the ground plane. */
