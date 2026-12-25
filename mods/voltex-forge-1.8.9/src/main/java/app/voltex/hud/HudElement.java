@@ -2,10 +2,14 @@ package app.voltex.hud;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
+import net.minecraft.client.settings.GameSettings;
+import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.client.renderer.GlStateManager;
+
+import org.lwjgl.input.Keyboard;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
@@ -25,7 +29,10 @@ enum HudElement {
 
     private static final long WINDOW_MS = 1000L;
     private static final int PAD = 4;
-    private static final int KEY_SPACING = 12;
+    /** Badlion-style keystrokes: square keys, a small gap, and a full-width space bar. */
+    private static final int KEY = 18;
+    private static final int KEY_GAP = 2;
+    private static final int SPACE_H = 12;
     private static final Deque<Long> CLICKS = new ArrayDeque<Long>();
 
     private static boolean speedReady;
@@ -109,12 +116,15 @@ enum HudElement {
 
     int width(FontRenderer font) {
         if (this == WASD) {
-            return PAD * 2 + 4 * KEY_SPACING - 3;
+            return 3 * KEY + 2 * KEY_GAP;
         }
         return font.getStringWidth(text()) + PAD * 2;
     }
 
     int height(FontRenderer font) {
+        if (this == WASD) {
+            return 2 * KEY + 2 * KEY_GAP + SPACE_H;
+        }
         return font.FONT_HEIGHT + PAD * 2 - 2;
     }
 
@@ -132,21 +142,56 @@ enum HudElement {
         int[] pal = Theme.current();
         int w = width(font);
         int h = height(font);
+        if (this == WASD) {
+            drawKeystrokes(font, x, y, c);
+            return;
+        }
         if (c.background) {
             Ui.rect(x, y, w, h, Theme.panelWithOpacity());
         }
-        if (this == WASD) {
-            String[] keys = {"W", "A", "S", "D"};
-            int[] codes = {org.lwjgl.input.Keyboard.KEY_W, org.lwjgl.input.Keyboard.KEY_A,
-                    org.lwjgl.input.Keyboard.KEY_S, org.lwjgl.input.Keyboard.KEY_D};
-            for (int k = 0; k < keys.length; k++) {
-                boolean down = org.lwjgl.input.Keyboard.isKeyDown(codes[k]);
-                Ui.text(font, keys[k], x + PAD + k * KEY_SPACING, y + PAD - 1,
-                        down ? pal[0] : pal[3], c.shadow);
-            }
-        } else {
-            Ui.text(font, text(), x + PAD, y + PAD - 1, pal[2], c.shadow);
+        Ui.text(font, text(), x + PAD, y + PAD - 1, pal[2], c.shadow);
+    }
+
+    /**
+     * Badlion-style keystrokes. W sits above A S D, and the space bar sits below.
+     * Labels and key states come from the player's movement bindings, so a
+     * rebound key shows its own name. A pressed key turns white with dark text.
+     */
+    private static void drawKeystrokes(FontRenderer font, int x, int y, HudConfig c) {
+        GameSettings settings = Minecraft.getMinecraft().gameSettings;
+        int step = KEY + KEY_GAP;
+        int alpha = Math.round(c.opacity * 255f / 100f);
+        int idle = (alpha << 24);
+        int pressed = 0xFFFFFFFF;
+
+        drawKey(font, x + step, y, KEY, KEY, settings.keyBindForward, idle, pressed, c);
+        drawKey(font, x, y + step, KEY, KEY, settings.keyBindLeft, idle, pressed, c);
+        drawKey(font, x + step, y + step, KEY, KEY, settings.keyBindBack, idle, pressed, c);
+        drawKey(font, x + 2 * step, y + step, KEY, KEY, settings.keyBindRight, idle, pressed, c);
+        drawKey(font, x, y + 2 * step, 3 * KEY + 2 * KEY_GAP, SPACE_H, settings.keyBindJump, idle, pressed, c);
+    }
+
+    private static void drawKey(FontRenderer font, int x, int y, int w, int h, KeyBinding binding,
+                                int idle, int pressed, HudConfig c) {
+        boolean down = binding.isKeyDown();
+        int fill = down ? pressed : (c.background ? idle : 0);
+        if (fill != 0) {
+            Ui.rect(x, y, w, h, fill);
         }
+        String label = keyLabel(binding);
+        int textColor = down ? 0xFF000000 : Theme.current()[2];
+        int tx = x + (w - font.getStringWidth(label)) / 2;
+        int ty = y + (h - font.FONT_HEIGHT) / 2 + 1;
+        Ui.text(font, label, tx, ty, textColor, !down && c.shadow);
+    }
+
+    private static String keyLabel(KeyBinding binding) {
+        int code = binding.getKeyCode();
+        if (code == 0) {
+            return "-";
+        }
+        String name = Keyboard.getKeyName(code);
+        return name == null ? "?" : name.toUpperCase(Locale.ROOT);
     }
 
     /** Draws every visible element at the user's scale. Used by the in-game overlay. */
