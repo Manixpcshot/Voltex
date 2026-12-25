@@ -300,6 +300,8 @@ export default function App() {
       } catch (error) {
         pushLog("error", String(error));
         showNotice("error", String(error));
+        // Drop the progress card too; otherwise it stays on the last stage.
+        setProgress(null);
       } finally {
         setInstalling(false);
         setCancelling(false);

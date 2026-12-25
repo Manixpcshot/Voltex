@@ -7,7 +7,9 @@
 //! folder (`instances/<id>`), so its mods never reach vanilla versions.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -18,7 +20,7 @@ use crate::events::{log, Progress};
 use crate::minecraft::installer::{self, InstallReport, InstallRequest};
 use crate::minecraft::launch;
 use crate::minecraft::version::maven_path_from_name;
-use crate::net::{download_batch, fetch_bytes, fetch_json, sha1_hex, DownloadJob};
+use crate::net::{download_batch, download_file, fetch_bytes, fetch_json, sha1_hex, DownloadJob};
 
 const FABRIC_META: &str = "https://meta.fabricmc.net/v2/versions/loader";
 const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/";
@@ -130,6 +132,13 @@ pub fn instance_dir(game_dir: &Path, id: &str) -> PathBuf {
     game_dir.join("instances").join(id)
 }
 
+/// Stages of a full exclusive install: the vanilla base, the loader, the HUD mods.
+const STAGE_TOTAL: u32 = installer::BASE_STAGES + 2;
+const LOADER_STAGE: u32 = installer::BASE_STAGES;
+const MODS_STAGE: u32 = installer::BASE_STAGES + 1;
+/// The Forge installer normally takes 1–3 minutes; past this it is stopped.
+const FORGE_INSTALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+
 /// Installs the vanilla base, then the loader (Fabric or Forge), and prepares
 /// the instance folder with the HUD mod. `java` (Java 8) is needed for Forge.
 ///
@@ -161,18 +170,18 @@ pub async fn install(
     let base_json = read_json(&installer::version_json_path(game_dir, spec.base))?;
 
     let progress = Progress::new(app.clone());
-    let stage = installer::BASE_STAGES;
-    let stages = installer::BASE_STAGES + 1;
+    let stages = STAGE_TOTAL;
 
     let (profile, loader_label) = match spec.forge_build {
         Some(build) => {
             let java = java.ok_or_else(|| LauncherError::Other("Java 8 is needed to install Forge".into()))?;
-            progress.begin_stage("loader", stage, stages, 1, "Forge installer");
-            let profile = install_forge_profile(app, client, game_dir, spec, build, java, &progress).await?;
+            progress.begin_stage("loader", LOADER_STAGE, stages, 1, "Forge installer");
+            let profile =
+                install_forge_profile(app, client, game_dir, spec, build, java, &progress, cancel).await?;
             (profile, "Forge")
         }
         None => {
-            progress.begin_stage("loader", stage, stages, 1, "Fabric profile");
+            progress.begin_stage("loader", LOADER_STAGE, stages, 1, "Fabric profile");
             log(app, "info", format!("Adding Fabric loader to {id}"));
             let loader = latest_fabric_loader(client, spec.base).await?;
             let profile = fetch_json::<Value>(
@@ -189,8 +198,8 @@ pub async fn install(
     report.downloaded_files += done;
     report.skipped_files += skipped;
 
-    progress.begin_stage("loader", stage, stages, 1, "Voltex HUD mod");
-    ensure_mods(app, client, game_dir, spec).await?;
+    progress.begin_stage("mods", MODS_STAGE, stages, 1, "Voltex HUD mod");
+    ensure_mods(app, client, game_dir, spec, Some(&progress), cancel).await?;
     progress.advance(1, 0, "Voltex HUD mod");
     log(app, "info", format!("{loader_label} build {id} is ready"));
     progress.finish();
@@ -245,7 +254,7 @@ async fn install_profile(
         return Ok((0, 0));
     }
     log(app, "info", format!("Downloading {} loader libraries", jobs.len()));
-    progress.begin_stage("loader", installer::BASE_STAGES, installer::BASE_STAGES + 1, jobs.len() as u64, "loader libraries");
+    progress.begin_stage("loader", LOADER_STAGE, STAGE_TOTAL, jobs.len() as u64, "loader libraries");
     let (done, skipped) = download_batch(client, jobs, concurrency, Some(progress), cancel).await?;
     Ok((done as u32, skipped as u32))
 }
@@ -260,6 +269,7 @@ async fn install_forge_profile(
     build: &str,
     java: &Path,
     progress: &Progress,
+    cancel: &AtomicBool,
 ) -> Result<Value> {
     let expected = spec.forge_sha1.unwrap_or_default();
     let dir = game_dir.join("forge-installers");
@@ -268,6 +278,7 @@ async fn install_forge_profile(
     let cached_ok = std::fs::read(&jar).map(|bytes| sha1_hex(&bytes) == expected).unwrap_or(false);
     if !cached_ok {
         let url = format!("https://maven.minecraftforge.net/net/minecraftforge/forge/{build}/forge-{build}-installer.jar");
+        progress.set_label("downloading the Forge installer");
         log(app, "info", format!("Downloading the Forge {build} installer"));
         let bytes = fetch_bytes(client, &url).await?;
         let actual = sha1_hex(&bytes);
@@ -283,43 +294,79 @@ async fn install_forge_profile(
         std::fs::write(&profiles, r#"{"profiles":{}}"#)?;
     }
 
-    progress.set_label("running the Forge installer (a few minutes)");
+    progress.set_label("running the Forge installer");
     log(app, "info", "Running the Forge installer. This can take a few minutes.");
-    let java_path = java.to_path_buf();
-    let jar_path = jar.clone();
-    let target = game_dir.to_path_buf();
-    let output = tauri::async_runtime::spawn_blocking(move || {
-        crate::proc::command(&java_path)
-            .arg("-jar")
-            .arg(&jar_path)
-            .arg("--installClient")
-            .arg(&target)
-            .current_dir(&target)
-            .output()
-    })
-    .await
-    .map_err(|err| LauncherError::Other(format!("the Forge installer did not run: {err}")))??;
+    let log_path = dir.join(format!("forge-{build}-install.log"));
+    let status = run_forge_installer(java, &jar, game_dir, &log_path, progress, cancel).await?;
 
     progress.advance(1, 0, "Forge installer finished");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = std::fs::read_to_string(&log_path).unwrap_or_default();
     let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
     for line in lines.iter().rev().take(12).rev() {
         log(app, "info", line.to_string());
     }
-    if !output.status.success() {
-        let last = lines.last().copied().unwrap_or("no output");
-        return Err(LauncherError::Other(format!(
-            "the Forge installer failed ({}): {last}",
-            output.status
-        )));
+    if !status.success() {
+        let last = lines.last().copied().unwrap_or("no output, see the forge-installers folder");
+        return Err(LauncherError::Other(format!("the Forge installer failed ({status}): {last}")));
     }
+    find_forge_version(game_dir, spec.base, build)
+}
 
-    // Find the version json the installer wrote for this base version.
-    let base = spec.base;
+/// Runs the installer with its output sent to a log file (a full pipe would
+/// block the child). Shows elapsed time, honours Cancel and stops after the timeout.
+async fn run_forge_installer(
+    java: &Path,
+    jar: &Path,
+    game_dir: &Path,
+    log_path: &Path,
+    progress: &Progress,
+    cancel: &AtomicBool,
+) -> Result<std::process::ExitStatus> {
+    let log_file = std::fs::File::create(log_path)?;
+    let log_copy = log_file.try_clone()?;
+    let mut child = crate::proc::command(java)
+        .arg("-jar")
+        .arg(jar)
+        .arg("--installClient")
+        .arg(game_dir)
+        .current_dir(game_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(log_copy))
+        .spawn()
+        .map_err(|err| LauncherError::Other(format!("could not start the Forge installer: {err}")))?;
+
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(LauncherError::Cancelled);
+        }
+        if started.elapsed() > FORGE_INSTALL_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(LauncherError::Other(
+                "the Forge installer ran for more than 20 minutes and was stopped".into(),
+            ));
+        }
+        progress.set_label(format!("running the Forge installer · {}s", started.elapsed().as_secs()));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// Finds the version json the Forge installer wrote, e.g.
+/// `1.8.9-forge1.8.9-11.15.1.2318-1.8.9`. The exact name is checked first.
+fn find_forge_version(game_dir: &Path, base: &str, build: &str) -> Result<Value> {
+    let direct = format!("{base}-forge{build}");
+    let direct_path = installer::version_json_path(game_dir, &direct);
+    if direct_path.is_file() {
+        return read_json(&direct_path);
+    }
+    // Fallback: any Forge version for this base version that inherits from it.
     for entry in std::fs::read_dir(game_dir.join("versions"))?.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if !name.starts_with(&format!("{base}-forge")) {
@@ -332,7 +379,9 @@ async fn install_forge_profile(
             }
         }
     }
-    Err(LauncherError::Other("the Forge installer did not create a version for this build".into()))
+    Err(LauncherError::Other(format!(
+        "the Forge installer did not create the version {direct}. Check the log in the forge-installers folder."
+    )))
 }
 
 /// Makes sure the instance has the pinned Fabric API and a HUD jar of this
@@ -344,11 +393,21 @@ pub async fn prepare_instance(
     spec: &Spec,
 ) -> Result<PathBuf> {
     repair_version_json(&installer::version_json_path(game_dir, &spec_id(spec)))?;
-    ensure_mods(app, client, game_dir, spec).await?;
+    ensure_mods(app, client, game_dir, spec, None, &AtomicBool::new(false)).await?;
     Ok(instance_dir(game_dir, &spec_id(spec)))
 }
 
-async fn ensure_mods(app: &AppHandle, client: &reqwest::Client, game_dir: &Path, spec: &Spec) -> Result<()> {
+/// Makes the instance folder hold the pinned Fabric API and a HUD jar of this
+/// launcher's version. Downloads report progress when `progress` is given and
+/// can be cancelled. A failed HUD update keeps the jar that is already there.
+async fn ensure_mods(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    game_dir: &Path,
+    spec: &Spec,
+    progress: Option<&Progress>,
+    cancel: &AtomicBool,
+) -> Result<()> {
     let mods_dir = instance_dir(game_dir, &spec_id(spec)).join("mods");
     std::fs::create_dir_all(&mods_dir)?;
 
@@ -366,8 +425,7 @@ async fn ensure_mods(app: &AppHandle, client: &reqwest::Client, game_dir: &Path,
         }
         if !dest.is_file() {
             let url = format!("{FABRIC_MAVEN}net/fabricmc/fabric-api/fabric-api/{api}/{name}");
-            let bytes = fetch_bytes(client, &url).await?;
-            std::fs::write(&dest, bytes)?;
+            download_file(client, &DownloadJob::new(url, dest), progress, cancel).await?;
         }
     }
 
@@ -376,14 +434,18 @@ async fn ensure_mods(app: &AppHandle, client: &reqwest::Client, game_dir: &Path,
     let current = std::fs::read_to_string(&marker).unwrap_or_default();
     if current.trim() != APP_VERSION || !mod_path.is_file() {
         let url = format!("{RELEASE_BASE}/v{APP_VERSION}/{}", spec.mod_asset);
-        match fetch_bytes(client, &url).await {
-            Ok(bytes) => {
-                std::fs::write(&mod_path, bytes)?;
+        // Download beside the old jar and swap only when complete, so a failed
+        // download never leaves a broken or missing HUD mod behind.
+        let staging = mods_dir.join(format!("{MOD_FILE}.download"));
+        match download_file(client, &DownloadJob::new(url, staging.clone()), progress, cancel).await {
+            Ok(_) => {
+                std::fs::rename(&staging, &mod_path)?;
                 std::fs::write(&marker, APP_VERSION)?;
                 log(app, "info", format!("Voltex HUD {APP_VERSION} is in place ({})", HUD_MODS[0]));
             }
+            Err(LauncherError::Cancelled) => return Err(LauncherError::Cancelled),
             Err(err) if mod_path.is_file() => {
-                // Offline or no release yet: keep the jar that is already there.
+                let _ = std::fs::remove_file(&staging);
                 log(app, "warn", format!("Could not update Voltex HUD: {err}"));
             }
             Err(err) => return Err(err),

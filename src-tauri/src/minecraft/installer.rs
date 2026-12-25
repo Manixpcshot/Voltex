@@ -112,7 +112,8 @@ pub async fn install(request: InstallRequest<'_>) -> Result<InstallReport> {
         cancel,
         loader_stage,
     } = request;
-    let stage_total = BASE_STAGES + if loader_stage { 1 } else { 0 };
+    // A loader run adds the loader stage and the Voltex mod stage.
+    let stage_total = BASE_STAGES + if loader_stage { 2 } else { 0 };
 
     let started = Instant::now();
     let progress = Progress::new(app.clone());

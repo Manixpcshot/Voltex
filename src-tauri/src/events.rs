@@ -136,9 +136,14 @@ impl Progress {
         shared.total = items;
     }
 
+    /// Updates the sub-label and sends it now, so long waits stay visible.
     pub fn set_label(&self, label: impl Into<String>) {
-        let mut shared = self.lock();
-        shared.label = label.into();
+        let payload = {
+            let mut shared = self.lock();
+            shared.label = label.into();
+            Self::payload(&shared)
+        };
+        self.emit(payload);
     }
 
     /// Marks `items` files as done and `bytes` of network traffic as received.

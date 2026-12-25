@@ -4,7 +4,16 @@ import { useI18n } from "../language";
 import type { TranslationKey } from "../i18n";
 import { IconStop } from "./Icons";
 
-const STAGE_ORDER = ["manifest", "version", "client", "libraries", "asset_index", "assets"];
+const STAGE_ORDER = [
+  "manifest",
+  "version",
+  "client",
+  "libraries",
+  "asset_index",
+  "assets",
+  "loader",
+  "mods",
+];
 
 const stageLabelKey = (stage: string): TranslationKey =>
   `progress.stage.${stage}` as TranslationKey;
