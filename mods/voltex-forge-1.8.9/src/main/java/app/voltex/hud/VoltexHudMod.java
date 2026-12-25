@@ -15,10 +15,12 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 
 /** Voltex HUD for Forge 1.8.9: FPS / CPS / WASD overlay, a customizable menu and a HUD editor. */
-@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.3.1",
+@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.4.0",
         clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class VoltexHudMod {
     private static KeyBinding openKey;
+    /** Last frame's state for each element's shortcut, so a held key toggles only once. */
+    private static final boolean[] prevShortcut = new boolean[HudElement.values().length];
 
     @EventHandler
     public void init(FMLInitializationEvent event) {
@@ -40,11 +42,31 @@ public final class VoltexHudMod {
         }
         Minecraft mc = Minecraft.getMinecraft();
         HudElement.tickPlayer(mc.thePlayer);
+        handleShortcuts(mc);
 
         while (openKey.isPressed()) {
             if (mc.currentScreen == null) {
                 mc.displayGuiScreen(new VoltexGui());
             }
+        }
+    }
+
+    /** A bound key shows or hides its element. Ignored while any screen is open. */
+    private static void handleShortcuts(Minecraft mc) {
+        HudConfig cfg = HudConfig.get();
+        boolean changed = false;
+        for (HudElement element : HudElement.values()) {
+            int i = element.ordinal();
+            int code = cfg.keys[i];
+            boolean down = code != 0 && mc.currentScreen == null && Keyboard.isKeyDown(code);
+            if (down && !prevShortcut[i]) {
+                cfg.visible[i] = !cfg.visible[i];
+                changed = true;
+            }
+            prevShortcut[i] = down;
+        }
+        if (changed) {
+            cfg.save();
         }
     }
 

@@ -10,7 +10,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Properties;
 
-/** All Voltex HUD options, stored in config/voltex-hud.properties. */
+/** All Voltex HUD options, stored in config/voltex-hud.properties and in preset slots. */
 public final class HudConfig {
     public static final int OPACITY_MIN = 20;
     public static final int OPACITY_MAX = 100;
@@ -18,14 +18,17 @@ public final class HudConfig {
     public static final int SCALE_MAX = 150;
     public static final int SPEED_MIN = 1;
     public static final int SPEED_MAX = 10;
+    public static final int PRESET_SLOTS = 3;
 
     private static final HudConfig INSTANCE = new HudConfig();
 
-    /** Per element (indexed by HudElement ordinal). */
+    /** Per element, indexed by HudElement ordinal. */
     public final boolean[] visible = HudElement.DEFAULT_VISIBLE.clone();
     /** Top-left corner as a fraction of the free space on screen (0..1). */
     public final float[] posX = new float[HudElement.values().length];
     public final float[] posY = new float[HudElement.values().length];
+    /** Shortcut key that shows or hides each element. 0 means no key. */
+    public final int[] keys = new int[HudElement.values().length];
 
     public boolean background = true;
     public boolean shadow = true;
@@ -36,20 +39,23 @@ public final class HudConfig {
     public int animSpeed = 5;
 
     private HudConfig() {
-        for (int i = 0; i < posX.length; i++) {
-            posX[i] = 0.01f + 0.2f * (i / 4);
-            posY[i] = 0.01f + 0.06f * (i % 4);
-        }
+        resetLayout();
     }
 
     public static HudConfig get() {
         return INSTANCE;
     }
 
-    private static File file() {
-        return new File(new File(Minecraft.getMinecraft().mcDataDir, "config"), "voltex-hud.properties");
+    private static File configDir() {
+        return new File(Minecraft.getMinecraft().mcDataDir, "config");
     }
 
+    /** File that holds preset slot {@code slot} (1..PRESET_SLOTS). */
+    public static File slotFile(int slot) {
+        return new File(configDir(), "voltex-hud-slot" + slot + ".properties");
+    }
+
+    /** Puts every element back in its default place and visibility. Keys are kept. */
     public void resetLayout() {
         for (HudElement element : HudElement.values()) {
             int i = element.ordinal();
@@ -59,35 +65,65 @@ public final class HudConfig {
         }
     }
 
+    /** Loads the main config at startup. Missing or broken values keep their defaults. */
     public static void load() {
-        File file = file();
-        if (!file.isFile()) {
-            return;
+        INSTANCE.loadFrom(new File(configDir(), "voltex-hud.properties"));
+    }
+
+    /** Reads a config file into this instance. Returns false when the file is missing. */
+    public boolean loadFrom(File source) {
+        if (!source.isFile()) {
+            return false;
         }
         Properties props = new Properties();
-        try (InputStream in = new FileInputStream(file)) {
+        try (InputStream in = new FileInputStream(source)) {
             props.load(in);
         } catch (IOException ignored) {
-            return;
+            return false;
         }
-        HudConfig c = INSTANCE;
+        apply(props);
+        return true;
+    }
+
+    /** Writes the main config. Called on every change, so a crash loses nothing. */
+    public void save() {
+        saveTo(new File(configDir(), "voltex-hud.properties"));
+    }
+
+    public void saveTo(File target) {
+        Properties props = toProperties();
+        try {
+            File parent = target.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
+            try (OutputStream out = new FileOutputStream(target)) {
+                props.store(out, "Voltex HUD");
+            }
+        } catch (IOException ignored) {
+            // Settings are a convenience; a failed write must never crash the game.
+        }
+    }
+
+    private void apply(Properties props) {
         for (HudElement element : HudElement.values()) {
             int i = element.ordinal();
             String key = element.key();
-            c.visible[i] = bool(props, key, HudElement.DEFAULT_VISIBLE[i]);
-            c.posX[i] = clampF(num(props, key + ".x", c.posX[i]));
-            c.posY[i] = clampF(num(props, key + ".y", c.posY[i]));
+            visible[i] = bool(props, key, visible[i]);
+            posX[i] = clampF(num(props, key + ".x", posX[i]));
+            posY[i] = clampF(num(props, key + ".y", posY[i]));
+            keys[i] = clampInt(intOf(props, key + ".key", keys[i]), 0, 255);
         }
-        c.background = bool(props, "bg", true);
-        c.shadow = bool(props, "shadow", true);
-        c.theme = clampInt(intOf(props, "theme", 0), 0, Theme.NAMES.length - 1);
-        c.opacity = clampInt(intOf(props, "opacity", 75), OPACITY_MIN, OPACITY_MAX);
-        c.scale = clampInt(intOf(props, "scale", 100), SCALE_MIN, SCALE_MAX);
-        c.animations = bool(props, "anim", true);
-        c.animSpeed = clampInt(intOf(props, "animSpeed", 5), SPEED_MIN, SPEED_MAX);
+        background = bool(props, "bg", background);
+        shadow = bool(props, "shadow", shadow);
+        theme = clampInt(intOf(props, "theme", theme), 0, Theme.NAMES.length - 1);
+        opacity = clampInt(intOf(props, "opacity", opacity), OPACITY_MIN, OPACITY_MAX);
+        scale = clampInt(intOf(props, "scale", scale), SCALE_MIN, SCALE_MAX);
+        animations = bool(props, "anim", animations);
+        animSpeed = clampInt(intOf(props, "animSpeed", animSpeed), SPEED_MIN, SPEED_MAX);
     }
 
-    public void save() {
+    private Properties toProperties() {
         Properties props = new Properties();
         for (HudElement element : HudElement.values()) {
             int i = element.ordinal();
@@ -95,6 +131,7 @@ public final class HudConfig {
             props.setProperty(key, Boolean.toString(visible[i]));
             props.setProperty(key + ".x", Float.toString(posX[i]));
             props.setProperty(key + ".y", Float.toString(posY[i]));
+            props.setProperty(key + ".key", Integer.toString(keys[i]));
         }
         props.setProperty("bg", Boolean.toString(background));
         props.setProperty("shadow", Boolean.toString(shadow));
@@ -103,15 +140,7 @@ public final class HudConfig {
         props.setProperty("scale", Integer.toString(scale));
         props.setProperty("anim", Boolean.toString(animations));
         props.setProperty("animSpeed", Integer.toString(animSpeed));
-        File file = file();
-        try {
-            file.getParentFile().mkdirs();
-            try (OutputStream out = new FileOutputStream(file)) {
-                props.store(out, "Voltex HUD");
-            }
-        } catch (IOException ignored) {
-            // Settings are a convenience; a failed write must never crash the game.
-        }
+        return props;
     }
 
     private static boolean bool(Properties p, String key, boolean def) {
@@ -139,6 +168,9 @@ public final class HudConfig {
     }
 
     static float clampF(float v) {
+        if (Float.isNaN(v)) {
+            return 0f;
+        }
         return Math.max(0f, Math.min(1f, v));
     }
 }

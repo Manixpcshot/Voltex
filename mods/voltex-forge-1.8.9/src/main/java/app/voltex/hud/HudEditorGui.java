@@ -103,7 +103,10 @@ public final class HudEditorGui extends GuiScreen {
 
     @Override
     protected void mouseReleased(int mx, int my, int state) {
-        dragging = -1;
+        if (dragging >= 0) {
+            dragging = -1;
+            HudConfig.get().save();
+        }
     }
 
     @Override

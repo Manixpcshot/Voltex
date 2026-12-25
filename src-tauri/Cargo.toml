@@ -1,6 +1,6 @@
 [package]
 name = "voltex-launcher"
-version = "0.8.11"
+version = "0.8.12"
 description = "Voltex Launcher - an unofficial Minecraft launcher"
 authors = ["Voltex Launcher contributors"]
 edition = "2021"
