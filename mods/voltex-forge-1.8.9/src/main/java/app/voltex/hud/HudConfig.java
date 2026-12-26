@@ -19,6 +19,8 @@ public final class HudConfig {
     public static final int SPEED_MIN = 1;
     public static final int SPEED_MAX = 10;
     public static final int PRESET_SLOTS = 3;
+    public static final int ELEMENT_SCALE_MIN = 50;
+    public static final int ELEMENT_SCALE_MAX = 200;
 
     private static final HudConfig INSTANCE = new HudConfig();
 
@@ -29,6 +31,8 @@ public final class HudConfig {
     public final float[] posY = new float[HudElement.values().length];
     /** Shortcut key that shows or hides each element. 0 means no key. */
     public final int[] keys = new int[HudElement.values().length];
+    /** Per-element size in percent (ELEMENT_SCALE_MIN..MAX). */
+    public final int[] scales = new int[HudElement.values().length];
 
     public boolean background = true;
     public boolean shadow = true;
@@ -62,6 +66,7 @@ public final class HudConfig {
             visible[i] = HudElement.DEFAULT_VISIBLE[i];
             posX[i] = 0.01f + 0.2f * (i / 4);
             posY[i] = 0.01f + 0.06f * (i % 4);
+            scales[i] = 100;
         }
     }
 
@@ -113,6 +118,7 @@ public final class HudConfig {
             posX[i] = clampF(num(props, key + ".x", posX[i]));
             posY[i] = clampF(num(props, key + ".y", posY[i]));
             keys[i] = clampInt(intOf(props, key + ".key", keys[i]), 0, 255);
+            scales[i] = clampInt(intOf(props, key + ".scale", scales[i]), ELEMENT_SCALE_MIN, ELEMENT_SCALE_MAX);
         }
         background = bool(props, "bg", background);
         shadow = bool(props, "shadow", shadow);
@@ -132,6 +138,7 @@ public final class HudConfig {
             props.setProperty(key + ".x", Float.toString(posX[i]));
             props.setProperty(key + ".y", Float.toString(posY[i]));
             props.setProperty(key + ".key", Integer.toString(keys[i]));
+            props.setProperty(key + ".scale", Integer.toString(scales[i]));
         }
         props.setProperty("bg", Boolean.toString(background));
         props.setProperty("shadow", Boolean.toString(shadow));

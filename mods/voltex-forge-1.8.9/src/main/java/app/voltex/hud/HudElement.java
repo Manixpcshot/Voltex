@@ -256,15 +256,40 @@ enum HudElement {
         return n * font.FONT_HEIGHT + (n - 1) + PAD * 2 - 2;
     }
 
-    /** Top-left position in unscaled coordinates. */
+    /** This element's own size in percent. */
+    int scale() {
+        return HudConfig.get().scales[ordinal()];
+    }
+
+    /** Width and height after the element's own scale, in unscaled coordinates. */
+    int scaledWidth(FontRenderer font) {
+        return Math.round(width(font) * scale() / 100f);
+    }
+
+    int scaledHeight(FontRenderer font) {
+        return Math.round(height(font) * scale() / 100f);
+    }
+
+    /** Top-left position in unscaled coordinates, keeping the whole element on screen. */
     static int[] place(HudElement element, int unscaledW, int unscaledH, FontRenderer font) {
         HudConfig c = HudConfig.get();
         int i = element.ordinal();
-        int maxX = Math.max(0, unscaledW - element.width(font));
-        int maxY = Math.max(0, unscaledH - element.height(font));
+        int maxX = Math.max(0, unscaledW - element.scaledWidth(font));
+        int maxY = Math.max(0, unscaledH - element.scaledHeight(font));
         return new int[]{Math.round(c.posX[i] * maxX), Math.round(c.posY[i] * maxY)};
     }
 
+    /** Draws the element with its top-left corner at (x, y), in unscaled coordinates. */
+    void drawAt(FontRenderer font, int x, int y) {
+        float es = scale() / 100f;
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(x, y, 0f);
+        GlStateManager.scale(es, es, 1f);
+        draw(font, 0, 0);
+        GlStateManager.popMatrix();
+    }
+
+    /** Draws the element in its own local coordinates. Use drawAt to place it. */
     void draw(FontRenderer font, int x, int y) {
         HudConfig c = HudConfig.get();
         if (this == WASD) {
@@ -274,7 +299,7 @@ enum HudElement {
         int[] pal = Theme.current();
         String[] lines = lines();
         if (c.background) {
-            Ui.rect(x, y, width(font), height(font), Theme.panelWithOpacity());
+            Ui.glass(x, y, width(font), height(font), Theme.panel(), c.opacity / 100f, 1f);
         }
         for (int i = 0; i < lines.length; i++) {
             Ui.text(font, lines[i], x + PAD, y + PAD - 1 + i * (font.FONT_HEIGHT + 1), pal[2], c.shadow);
@@ -336,7 +361,7 @@ enum HudElement {
                 continue;
             }
             int[] p = place(element, uw, uh, font);
-            element.draw(font, p[0], p[1]);
+            element.drawAt(font, p[0], p[1]);
         }
         GlStateManager.popMatrix();
     }
