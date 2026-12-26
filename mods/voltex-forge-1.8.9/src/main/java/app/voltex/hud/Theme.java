@@ -43,10 +43,4 @@ final class Theme {
     static int muted() {
         return current()[3];
     }
-
-    /** Panel colour with the user's opacity applied (used by the HUD background). */
-    static int panelWithOpacity() {
-        int alpha = Math.round(HudConfig.get().opacity * 255f / 100f);
-        return (alpha << 24) | (panel() & 0xFFFFFF);
-    }
 }
