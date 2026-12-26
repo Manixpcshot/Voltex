@@ -94,7 +94,8 @@ public final class VoltexHudMod {
         if (mc.gameSettings.hideGUI || mc.fontRendererObj == null) {
             return;
         }
-        if (mc.currentScreen instanceof VoltexGui || mc.currentScreen instanceof HudEditorGui) {
+        // The editor draws its own elements. The menu keeps the HUD visible behind it, so changes show live.
+        if (mc.currentScreen instanceof HudEditorGui) {
             return;
         }
         HudElement.renderAll(mc.fontRendererObj, new ScaledResolution(mc));

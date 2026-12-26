@@ -2,6 +2,7 @@ package app.voltex.hud;
 
 import net.minecraft.client.gui.GuiScreen;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -14,17 +15,6 @@ import java.util.Locale;
  */
 public final class VoltexGui extends GuiScreen {
     private static final String[] TABS = {"Modules", "Layout", "Appearance", "Motion", "Presets"};
-    private static final String[] NAMES = {
-            "FPS counter", "CPS counter", "WASD keys", "Ping", "Coordinates", "Speed", "Clock"};
-    private static final String[] DESCRIPTIONS = {
-            "Frames per second",
-            "Left and right clicks per second",
-            "Movement keys with a space bar",
-            "Your network latency",
-            "Your block position",
-            "Horizontal speed in blocks per second",
-            "Real time, 24-hour clock"};
-
     private static final int PANEL_W = 560;
     private static final int PANEL_H = 300;
     private static final int HEADER = 30;
@@ -37,6 +27,10 @@ public final class VoltexGui extends GuiScreen {
     private static final int SEARCH_MAX_W = 130;
 
     private final List<Hit> hits = new ArrayList<Hit>();
+    /** First visible row of the module grid; the wheel moves it. */
+    private int scrollRow;
+    /** True when the module grid is longer than the panel and can scroll. */
+    private boolean scrollable;
     private Hit dragging;
     private int tab;
     private int mouseX;
@@ -113,7 +107,7 @@ public final class VoltexGui extends GuiScreen {
         int cw = pw - PAD * 2;
         switch (tab) {
             case 0:
-                drawModules(cx, cy, cw, cfg, open);
+                drawModules(cx, cy, cw, ph - HEADER - PAD * 2 - 18, cfg, open);
                 break;
             case 1:
                 drawLayout(cx, cy, cw, open);
@@ -131,7 +125,9 @@ public final class VoltexGui extends GuiScreen {
 
         String footer = listening >= 0
                 ? "Press a key to bind · Esc cancels · Backspace clears"
-                : "Right Shift closes · changes save automatically";
+                : scrollable && tab == 0
+                        ? "Mouse wheel scrolls · Right Shift closes · changes save automatically"
+                        : "Right Shift closes · changes save automatically";
         Ui.text(fontRendererObj, footer, cx, py + ph - 14, Ui.fade(Theme.muted(), open), false);
     }
 
@@ -180,32 +176,37 @@ public final class VoltexGui extends GuiScreen {
         searchFocused = false;
     }
 
-    /** Module cards in two columns, then the two global switches. */
-    private void drawModules(int x, int y, int w, HudConfig cfg, float open) {
+    /** Module cards in two columns, scrolled by row so the grid fits the panel. */
+    private void drawModules(int x, int y, int w, int availH, HudConfig cfg, float open) {
         String needle = search.toLowerCase(Locale.ROOT).trim();
+        HudElement[] all = HudElement.values();
         List<Integer> shown = new ArrayList<Integer>();
-        for (int i = 0; i < NAMES.length; i++) {
-            if (needle.isEmpty() || NAMES[i].toLowerCase(Locale.ROOT).contains(needle)) {
+        for (int i = 0; i < all.length; i++) {
+            if (needle.isEmpty() || all[i].label().toLowerCase(Locale.ROOT).contains(needle)) {
                 shown.add(i);
             }
         }
-        int colW = (w - CARD_GAP) / 2;
-        for (int slot = 0; slot < shown.size(); slot++) {
-            int cx = x + (slot % 2) * (colW + CARD_GAP);
-            int cy = y + (slot / 2) * (CARD_H + CARD_GAP);
-            moduleCard(cx, cy, colW, shown.get(slot), cfg, open);
-        }
         if (shown.isEmpty()) {
+            scrollable = false;
             Ui.text(fontRendererObj, "No module matches \"" + search + "\"", x, y + 4,
                     Ui.fade(Theme.muted(), open), false);
+            return;
         }
-        if (needle.isEmpty()) {
-            int rows = (NAMES.length + 1) / 2;
-            int by = y + rows * (CARD_H + CARD_GAP) + 4;
-            toggleRow(x, by, colW, "bg", "Background", cfg.background,
-                    () -> set(() -> cfg.background = !cfg.background), open);
-            toggleRow(x + colW + CARD_GAP, by, colW, "shadow", "Text shadow", cfg.shadow,
-                    () -> set(() -> cfg.shadow = !cfg.shadow), open);
+        int colW = (w - CARD_GAP) / 2;
+        int rowH = CARD_H + CARD_GAP;
+        int rows = (shown.size() + 1) / 2;
+        int visibleRows = Math.max(1, (availH + CARD_GAP) / rowH);
+        scrollRow = Math.max(0, Math.min(scrollRow, rows - visibleRows));
+        scrollable = rows > visibleRows;
+        for (int r = scrollRow; r < Math.min(rows, scrollRow + visibleRows); r++) {
+            for (int c = 0; c < 2; c++) {
+                int slot = r * 2 + c;
+                if (slot >= shown.size()) {
+                    break;
+                }
+                moduleCard(x + c * (colW + CARD_GAP), y + (r - scrollRow) * rowH, colW,
+                        shown.get(slot), cfg, open);
+            }
         }
     }
 
@@ -217,8 +218,9 @@ public final class VoltexGui extends GuiScreen {
         int fill = Ui.mix(Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.05f), Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.1f), hv);
         Ui.rect(x, y, w, CARD_H, Ui.fade(fill, open));
         Ui.rect(x, y, 3, CARD_H, Ui.fade(Ui.mix(Theme.muted(), Theme.accent(), onV), open));
-        Ui.text(fontRendererObj, NAMES[idx], x + 10, y + 7, Ui.fade(Theme.text(), open), false);
-        Ui.text(fontRendererObj, DESCRIPTIONS[idx], x + 10, y + 22, Ui.fade(Theme.muted(), open), false);
+        HudElement element = HudElement.values()[idx];
+        Ui.text(fontRendererObj, element.label(), x + 10, y + 7, Ui.fade(Theme.text(), open), false);
+        Ui.text(fontRendererObj, element.description(), x + 10, y + 22, Ui.fade(Theme.muted(), open), false);
 
         int switchX = x + w - 30 - 8;
         int chipX = switchX - 8 - CHIP_W;
@@ -272,6 +274,11 @@ public final class VoltexGui extends GuiScreen {
         sliderRow(x, sy + SLIDER_ROW, w, "scale", "HUD scale", cfg.scale + "%",
                 fraction(cfg.scale, HudConfig.SCALE_MIN, HudConfig.SCALE_MAX),
                 f -> cfg.scale = Math.round(lerp(HudConfig.SCALE_MIN, HudConfig.SCALE_MAX, f)), open);
+        int ty = sy + 2 * SLIDER_ROW + 4;
+        toggleRow(x, ty, w, "bg", "Background", cfg.background,
+                () -> set(() -> cfg.background = !cfg.background), open);
+        toggleRow(x, ty + ROW, w, "shadow", "Text shadow", cfg.shadow,
+                () -> set(() -> cfg.shadow = !cfg.shadow), open);
     }
 
     private void drawMotion(int x, int y, int w, HudConfig cfg, float open) {
@@ -397,6 +404,15 @@ public final class VoltexGui extends GuiScreen {
         // Clicking empty space leaves the search box and cancels a pending bind.
         searchFocused = false;
         listening = -1;
+    }
+
+    @Override
+    public void handleMouseInput() throws IOException {
+        super.handleMouseInput();
+        int wheel = Mouse.getEventDWheel();
+        if (wheel != 0 && tab == 0) {
+            scrollRow = Math.max(0, scrollRow - Integer.signum(wheel));
+        }
     }
 
     @Override
