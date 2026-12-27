@@ -308,3 +308,25 @@ html[data-perf="lite"] .hero {
 html[data-perf="lite"] .button:active:not(:disabled) {
   transform: none;
 }
+
+/* ------------------------------------------------- Voltex HUD download card */
+
+.voltex-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(124, 58, 237, 0.3);
+  background: linear-gradient(120deg, rgba(124, 58, 237, 0.14), rgba(34, 211, 238, 0.06) 70%, transparent);
+}
+
+.voltex-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 220px;
+}

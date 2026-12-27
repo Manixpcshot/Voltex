@@ -540,6 +540,91 @@ pub fn remove_mod(
     Ok(snapshot)
 }
 
+// ---------- Voltex HUD (direct download) ----------
+
+/// Provider id used for the Voltex HUD in a profile's mod list. It is not a
+/// search provider: the jar comes straight from the Voltex GitHub release.
+const VOLTEX_PROVIDER: &str = "voltex";
+const VOLTEX_PROJECT: &str = "voltex-hud";
+const VOLTEX_RELEASES: &str = "https://github.com/Manixpcshot/Voltex/releases/latest/download";
+
+/// The Voltex HUD jar published for a loader and game version. None when no
+/// build exists for that combination.
+fn voltex_hud_asset(loader: &str, game_version: &str) -> Option<&'static str> {
+    match (loader, game_version) {
+        ("forge", "1.8.9") => Some("voltex-hud-forge-1.8.9.jar"),
+        ("fabric", "1.21.4") => Some("voltex-hud-fabric-1.21.4.jar"),
+        ("fabric", "1.20.1") => Some("voltex-hud-fabric-1.20.1.jar"),
+        _ => None,
+    }
+}
+
+/// Lists which profiles can take the Voltex HUD, so the UI can explain why not.
+#[tauri::command]
+pub fn voltex_hud_available(loader: String, game_version: String) -> bool {
+    voltex_hud_asset(&loader, &game_version).is_some()
+}
+
+#[tauri::command]
+pub async fn install_voltex_hud(state: State<'_, AppState>, profile_id: String) -> Result<Profile> {
+    let mut store = profiles::load();
+    let mut profile = load_profile(&store, &profile_id)?;
+    let asset = voltex_hud_asset(&profile.loader, &profile.game_version).ok_or_else(|| {
+        LauncherError::Other(format!(
+            "there is no Voltex HUD build for {} {}",
+            profile.loader, profile.game_version
+        ))
+    })?;
+
+    let client = state.client.clone();
+    let game_dir = game_dir(&state)?;
+    let mods_dir = profiles::profile_mods_dir(&game_dir, &profile.id);
+    std::fs::create_dir_all(&mods_dir)?;
+
+    // The release jar has no checksum here. download_file skips an existing file
+    // when there is no checksum, so download to a temporary name and then replace.
+    let temp = mods_dir.join(format!("{asset}.part"));
+    let _ = std::fs::remove_file(&temp);
+    let cancel = AtomicBool::new(false);
+    let job = DownloadJob {
+        url: format!("{VOLTEX_RELEASES}/{asset}"),
+        dest: temp.clone(),
+        sha1: None,
+        size: None,
+        label: asset.to_string(),
+    };
+    download_file(&client, &job, None, &cancel).await?;
+    std::fs::rename(&temp, mods_dir.join(asset))?;
+
+    // Drop an older Voltex HUD jar if its file name differs (for example a different loader).
+    let previous: Vec<InstalledMod> = profile
+        .mods
+        .iter()
+        .filter(|m| m.provider == VOLTEX_PROVIDER && m.file_name != asset)
+        .cloned()
+        .collect();
+    for old in &previous {
+        profiles::remove_jar(&game_dir, &profile, &old.file_name);
+    }
+    profile.mods.retain(|m| m.provider != VOLTEX_PROVIDER);
+    profile.mods.push(InstalledMod {
+        provider: VOLTEX_PROVIDER.to_string(),
+        project_id: VOLTEX_PROJECT.to_string(),
+        title: "Voltex HUD".to_string(),
+        version_name: "latest".to_string(),
+        file_name: asset.to_string(),
+        dependency: false,
+    });
+
+    let slot = profiles::find_mut(&mut store, &profile_id)?;
+    *slot = profile.clone();
+    profiles::save(&store)?;
+    if store.active_id.as_deref() == Some(profile_id.as_str()) {
+        profiles::apply_to_run_dir(&game_dir, &store, Some(&profile), &profile.version_id)?;
+    }
+    Ok(profile)
+}
+
 // ---------- profiles ----------
 
 #[tauri::command]

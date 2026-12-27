@@ -88,7 +88,8 @@ export interface Settings {
   smoothScroll: boolean;
 }
 
-export type ModProvider = "modrinth" | "curseforge";
+/** "voltex" is the Voltex HUD, downloaded straight from its GitHub release. */
+export type ModProvider = "modrinth" | "curseforge" | "voltex";
 
 export interface ModHit {
   provider: ModProvider;
@@ -288,6 +289,9 @@ export const api = {
     call<ModHit[]>("search_mods", { provider, query, gameVersion, loader }),
   installMod: (profileId: string, provider: ModProvider, projectId: string) =>
     call<Profile>("install_mod", { profileId, provider, projectId }),
+  installVoltexHud: (profileId: string) => call<Profile>("install_voltex_hud", { profileId }),
+  voltexHudAvailable: (loader: string, gameVersion: string) =>
+    call<boolean>("voltex_hud_available", { loader, gameVersion }),
   removeMod: (profileId: string, provider: ModProvider, projectId: string) =>
     call<Profile>("remove_mod", { profileId, provider, projectId }),
   openGameDir: () => call<string>("open_game_dir"),

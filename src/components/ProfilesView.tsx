@@ -5,7 +5,6 @@ import {
   type ExclusiveVersion,
   type InstalledMod,
   type ModHit,
-  type ModProvider,
   type Profile,
   type ProfileStore,
 } from "../api";
@@ -25,9 +24,15 @@ interface ProfilesViewProps {
   onError: (message: string) => void;
 }
 
-const PROVIDERS: Array<{ id: ModProvider; labelKey: "mods.modrinth" | "mods.curseforge" }> = [
+const PROVIDERS: Array<{ id: "modrinth" | "curseforge"; labelKey: "mods.modrinth" | "mods.curseforge" }> = [
   { id: "modrinth", labelKey: "mods.modrinth" },
   { id: "curseforge", labelKey: "mods.curseforge" },
+];
+
+type ModSection = "manage" | "download";
+const SECTIONS: Array<{ id: ModSection; labelKey: "mods.sectionManage" | "mods.sectionDownload" }> = [
+  { id: "manage", labelKey: "mods.sectionManage" },
+  { id: "download", labelKey: "mods.sectionDownload" },
 ];
 
 export function ProfilesView({
@@ -52,7 +57,11 @@ export function ProfilesView({
   const [buildId, setBuildId] = useState("");
   const build = builds.find((entry) => entry.id === buildId) ?? builds[0] ?? null;
 
-  const [provider, setProvider] = useState<ModProvider>("modrinth");
+  const [section, setSection] = useState<ModSection>("manage");
+  const [provider, setProvider] = useState<"modrinth" | "curseforge">("modrinth");
+  // null while the check runs; false when this profile's loader and version have no Voltex HUD build.
+  const [voltexSupported, setVoltexSupported] = useState<boolean | null>(null);
+  const [voltexBusy, setVoltexBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ModHit[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -63,6 +72,39 @@ export function ProfilesView({
     setResults(null);
     setQuery("");
   }, [selected?.id, provider]);
+
+  // Ask the launcher whether this profile can take the Voltex HUD.
+  useEffect(() => {
+    setVoltexSupported(null);
+    if (!selected) return;
+    let cancelled = false;
+    api
+      .voltexHudAvailable(selected.loader, selected.gameVersion)
+      .then((ok) => {
+        if (!cancelled) setVoltexSupported(ok);
+      })
+      .catch(() => {
+        if (!cancelled) setVoltexSupported(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.id, selected?.loader, selected?.gameVersion]);
+
+  const voltexMod = selected?.mods.find((mod) => mod.provider === "voltex") ?? null;
+
+  const installVoltex = async () => {
+    if (!selected) return;
+    setVoltexBusy(true);
+    try {
+      const profile = await api.installVoltexHud(selected.id);
+      onInstalled(profile, t("mods.voltexTitle"), 0);
+    } catch (error) {
+      onError(String(error));
+    } finally {
+      setVoltexBusy(false);
+    }
+  };
 
   const installedKeys = useMemo(
     () => new Set((selected?.mods ?? []).map((mod) => `${mod.provider}:${mod.projectId}`)),
@@ -252,120 +294,173 @@ export function ProfilesView({
                 </div>
 
                 <div className="mods__tabs" role="tablist">
-                  {PROVIDERS.map((entry) => (
+                  {SECTIONS.map((entry) => (
                     <button
                       key={entry.id}
                       type="button"
                       role="tab"
-                      aria-selected={provider === entry.id}
-                      className={`mods__tab${provider === entry.id ? " mods__tab--active" : ""}`}
-                      onClick={() => setProvider(entry.id)}
+                      aria-selected={section === entry.id}
+                      className={`mods__tab${section === entry.id ? " mods__tab--active" : ""}`}
+                      onClick={() => setSection(entry.id)}
                     >
                       {t(entry.labelKey)}
                     </button>
                   ))}
                 </div>
 
-                {provider === "curseforge" && !curseforgeReady ? (
-                  <p className="mods__warning">
-                    <IconAlert size={14} />
-                    {t("mods.keyNeeded")}
-                  </p>
-                ) : null}
-
-                <form className="mods__search" onSubmit={runSearch}>
-                  <label className="search" style={{ flex: 1 }}>
-                    <IconSearch size={15} />
-                    <input
-                      type="text"
-                      value={query}
-                      placeholder={t("mods.searchPlaceholder")}
-                      onChange={(event) => setQuery(event.target.value)}
-                    />
-                  </label>
-                  <button type="submit" className="button button--primary" disabled={searching}>
-                    {searching ? t("mods.searching") : t("mods.searchButton")}
-                  </button>
-                </form>
-
-                {results ? (
-                  results.length === 0 ? (
-                    <p className="card__hint">
-                      {t("mods.noResults", { version: selected.gameVersion, loader: selected.loader })}
-                    </p>
-                  ) : (
-                    <ul className="mod-results">
-                      {results.map((hit) => {
-                        const key = `${hit.provider}:${hit.projectId}`;
-                        const installed = installedKeys.has(key);
-                        return (
-                          <li key={key} className="mod-row">
-                            {hit.iconUrl ? (
-                              <img className="mod-row__icon" src={hit.iconUrl} alt="" />
-                            ) : (
-                              <span className="mod-row__icon mod-row__icon--empty" />
-                            )}
-                            <div className="mod-row__text">
-                              <span className="mod-row__title">{hit.title}</span>
-                              <span className="mod-row__desc">{hit.description}</span>
-                              <span className="mod-row__sub">
-                                {t("mods.downloads", { count: hit.downloads.toLocaleString() })}
-                              </span>
-                            </div>
-                            {installed ? (
-                              <span className="badge badge--muted">
-                                <IconCheck size={12} />
-                                {t("mods.installed")}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="button button--sm button--primary"
-                                disabled={installingKey !== null}
-                                onClick={() => void install(hit)}
-                              >
-                                <IconDownload size={14} />
-                                {installingKey === key ? t("mods.installing") : t("mods.install")}
-                              </button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )
-                ) : null}
-
-                <div className="card__head mods__installed-head">
-                  <span className="card__title">{t("mods.installedList")}</span>
-                </div>
-                {selected.mods.length === 0 ? (
-                  <p className="card__hint">{t("mods.noInstalled")}</p>
-                ) : (
-                  <ul className="mod-installed">
-                    {selected.mods.map((mod) => (
-                      <li key={`${mod.provider}:${mod.projectId}`} className="mod-installed__row">
-                        <div className="mod-row__text">
-                          <span className="mod-row__title">
-                            {mod.title}
-                            {mod.dependency ? (
-                              <span className="badge badge--accent">{t("mods.dependency")}</span>
-                            ) : null}
-                          </span>
-                          <span className="mod-row__sub">
-                            {`${mod.provider} · ${mod.versionName || mod.fileName}`}
-                          </span>
-                        </div>
+                {section === "download" ? (
+                  <>
+                    <div className="voltex-card">
+                      <div className="voltex-card__text">
+                        <span className="mod-row__title">{t("mods.voltexTitle")}</span>
+                        <span className="mod-row__desc">{t("mods.voltexHint")}</span>
+                        <span className="mod-row__sub">{t("mods.voltexBuilds")}</span>
+                        <span className="mod-row__sub">
+                          {voltexMod
+                            ? t("mods.voltexInstalled", { file: voltexMod.fileName })
+                            : t("mods.voltexNotInstalled")}
+                        </span>
+                      </div>
+                      {voltexSupported === false ? (
+                        <p className="card__hint">{t("mods.voltexNoBuild")}</p>
+                      ) : voltexSupported === true ? (
                         <button
                           type="button"
-                          className="button button--sm button--ghost"
-                          onClick={() => void remove(mod)}
+                          className="button button--primary"
+                          disabled={voltexBusy || busy}
+                          onClick={() => void installVoltex()}
                         >
-                          <IconTrash size={14} />
-                          {t("mods.remove")}
+                          <IconDownload size={14} />
+                          {voltexBusy
+                            ? t("mods.installing")
+                            : voltexMod
+                              ? t("mods.voltexUpdate")
+                              : t("mods.voltexDownload")}
                         </button>
-                      </li>
-                    ))}
-                  </ul>
+                      ) : null}
+                    </div>
+
+                    <div className="mods__tabs" role="tablist">
+                      {PROVIDERS.map((entry) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={provider === entry.id}
+                          className={`mods__tab${provider === entry.id ? " mods__tab--active" : ""}`}
+                          onClick={() => setProvider(entry.id)}
+                        >
+                          {t(entry.labelKey)}
+                        </button>
+                      ))}
+                    </div>
+
+                    {provider === "curseforge" && !curseforgeReady ? (
+                      <p className="mods__warning">
+                        <IconAlert size={14} />
+                        {t("mods.keyNeeded")}
+                      </p>
+                    ) : null}
+
+                    <form className="mods__search" onSubmit={runSearch}>
+                      <label className="search" style={{ flex: 1 }}>
+                        <IconSearch size={15} />
+                        <input
+                          type="text"
+                          value={query}
+                          placeholder={t("mods.searchPlaceholder")}
+                          onChange={(event) => setQuery(event.target.value)}
+                        />
+                      </label>
+                      <button type="submit" className="button button--primary" disabled={searching}>
+                        {searching ? t("mods.searching") : t("mods.searchButton")}
+                      </button>
+                    </form>
+
+                    {results ? (
+                      results.length === 0 ? (
+                        <p className="card__hint">
+                          {t("mods.noResults", { version: selected.gameVersion, loader: selected.loader })}
+                        </p>
+                      ) : (
+                        <ul className="mod-results">
+                          {results.map((hit) => {
+                            const key = `${hit.provider}:${hit.projectId}`;
+                            const installed = installedKeys.has(key);
+                            return (
+                              <li key={key} className="mod-row">
+                                {hit.iconUrl ? (
+                                  <img className="mod-row__icon" src={hit.iconUrl} alt="" />
+                                ) : (
+                                  <span className="mod-row__icon mod-row__icon--empty" />
+                                )}
+                                <div className="mod-row__text">
+                                  <span className="mod-row__title">{hit.title}</span>
+                                  <span className="mod-row__desc">{hit.description}</span>
+                                  <span className="mod-row__sub">
+                                    {t("mods.downloads", { count: hit.downloads.toLocaleString() })}
+                                  </span>
+                                </div>
+                                {installed ? (
+                                  <span className="badge badge--muted">
+                                    <IconCheck size={12} />
+                                    {t("mods.installed")}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="button button--sm button--primary"
+                                    disabled={installingKey !== null}
+                                    onClick={() => void install(hit)}
+                                  >
+                                    <IconDownload size={14} />
+                                    {installingKey === key ? t("mods.installing") : t("mods.install")}
+                                  </button>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <div className="card__head mods__installed-head">
+                      <span className="card__title">{t("mods.installedList")}</span>
+                    </div>
+                    {selected.mods.length === 0 ? (
+                      <p className="card__hint">{t("mods.noInstalled")}</p>
+                    ) : (
+                      <ul className="mod-installed">
+                        {selected.mods.map((mod) => (
+                          <li key={`${mod.provider}:${mod.projectId}`} className="mod-installed__row">
+                            <div className="mod-row__text">
+                              <span className="mod-row__title">
+                                {mod.title}
+                                {mod.dependency ? (
+                                  <span className="badge badge--accent">{t("mods.dependency")}</span>
+                                ) : null}
+                              </span>
+                              <span className="mod-row__sub">
+                                {`${mod.provider === "voltex" ? "GitHub" : mod.provider} · ${
+                                  mod.versionName || mod.fileName
+                                }`}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="button button--sm button--ghost"
+                              onClick={() => void remove(mod)}
+                            >
+                              <IconTrash size={14} />
+                              {t("mods.remove")}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
                 )}
               </div>
             </>
