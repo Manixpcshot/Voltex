@@ -127,7 +127,7 @@ enum HudElement {
         Minecraft mc = Minecraft.getMinecraft();
         switch (this) {
             case FPS:
-                return new String[]{"FPS " + Minecraft.getDebugFPS()};
+                return new String[]{(HudConfig.get().fpsLabel ? "FPS " : "") + Minecraft.getDebugFPS()};
             case CPS:
                 return new String[]{"CPS " + cps()};
             case PING:
@@ -301,8 +301,13 @@ enum HudElement {
         if (c.background) {
             Ui.glass(x, y, width(font), height(font), Theme.panel(), c.opacity / 100f, 1f);
         }
+        int textColor = pal[2];
+        if (this == FPS && c.fpsColor) {
+            int fps = Minecraft.getDebugFPS();
+            textColor = fps >= 60 ? 0xFF4ADE80 : fps >= 30 ? 0xFFFBBF24 : 0xFFF87171;
+        }
         for (int i = 0; i < lines.length; i++) {
-            Ui.text(font, lines[i], x + PAD, y + PAD - 1 + i * (font.FONT_HEIGHT + 1), pal[2], c.shadow);
+            Ui.text(font, lines[i], x + PAD, y + PAD - 1 + i * (font.FONT_HEIGHT + 1), textColor, c.shadow);
         }
     }
 

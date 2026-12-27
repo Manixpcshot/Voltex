@@ -41,6 +41,14 @@ public final class HudConfig {
     public int scale = 100;
     public boolean animations = true;
     public int animSpeed = 5;
+    /** Graphics quality: Ui.QUALITY_LOW, BALANCED or HIGH. Lower means fewer draw calls. */
+    public int quality = Ui.QUALITY_BALANCED;
+    /** Solid panels instead of glass: one flat rectangle per panel. */
+    public boolean solid = false;
+    /** Show the word "FPS" next to the number. */
+    public boolean fpsLabel = true;
+    /** Colour the FPS number by value: green, yellow, red. */
+    public boolean fpsColor = true;
 
     private HudConfig() {
         resetLayout();
@@ -127,6 +135,10 @@ public final class HudConfig {
         scale = clampInt(intOf(props, "scale", scale), SCALE_MIN, SCALE_MAX);
         animations = bool(props, "anim", animations);
         animSpeed = clampInt(intOf(props, "animSpeed", animSpeed), SPEED_MIN, SPEED_MAX);
+        quality = clampInt(intOf(props, "quality", quality), Ui.QUALITY_LOW, Ui.QUALITY_HIGH);
+        solid = bool(props, "solid", solid);
+        fpsLabel = bool(props, "fps.label", fpsLabel);
+        fpsColor = bool(props, "fps.color", fpsColor);
     }
 
     private Properties toProperties() {
@@ -147,6 +159,10 @@ public final class HudConfig {
         props.setProperty("scale", Integer.toString(scale));
         props.setProperty("anim", Boolean.toString(animations));
         props.setProperty("animSpeed", Integer.toString(animSpeed));
+        props.setProperty("quality", Integer.toString(quality));
+        props.setProperty("solid", Boolean.toString(solid));
+        props.setProperty("fps.label", Boolean.toString(fpsLabel));
+        props.setProperty("fps.color", Boolean.toString(fpsColor));
         return props;
     }
 

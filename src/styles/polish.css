@@ -1,0 +1,310 @@
+/* ==========================================================================
+   Polish pass: calmer surfaces, cleaner controls, and a lite mode.
+   Loaded after app.css, so these rules win where they overlap.
+   ========================================================================== */
+
+/* Lighter shadows across the app. Heavy blur and big glows cost GPU time. */
+:root {
+  --shadow-card: 0 1px 2px rgba(3, 5, 14, 0.35), 0 10px 24px -18px rgba(3, 5, 14, 0.7);
+  --shadow-glow-primary: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 8px 18px -12px rgba(124, 58, 237, 0.8);
+  --shadow-glow-accent: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 8px 18px -12px rgba(34, 211, 238, 0.6);
+}
+
+/* Blur is the most expensive effect here. The launcher does not need it. */
+*,
+*::before,
+*::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+.button {
+  border-radius: 10px;
+  min-height: 36px;
+  padding: 0 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition:
+    background-color var(--speed) var(--ease),
+    border-color var(--speed) var(--ease),
+    color var(--speed) var(--ease),
+    transform var(--speed) var(--ease);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button--primary {
+  background: linear-gradient(180deg, var(--primary-soft, #a78bfa), var(--primary, #7c3aed));
+  border-color: transparent;
+  color: #fff;
+}
+
+.button--primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.button--ghost {
+  background: rgba(148, 163, 184, 0.06);
+  border: 1px solid var(--border);
+}
+
+.button--ghost:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+.button--sm {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.stat__link {
+  align-self: flex-start;
+  padding: 0;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary-soft, #a78bfa);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.stat__link:hover {
+  text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------- home */
+
+.hero {
+  padding: 24px 28px;
+  gap: 18px;
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(120deg, rgba(124, 58, 237, 0.16), transparent 55%),
+    linear-gradient(180deg, #161a2b 0%, #0f121d 100%);
+}
+
+.hero__title {
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.play-bar {
+  padding: 16px;
+  border-radius: var(--radius-lg);
+}
+
+.stat-row {
+  gap: 12px;
+}
+
+.stat {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+}
+
+/* ------------------------------------------------------------- progress */
+
+.progress-track {
+  height: 6px;
+}
+
+.progress-track__fill {
+  box-shadow: none;
+}
+
+.progress-track__fill::after {
+  display: none;
+}
+
+/* --------------------------------------------------------- form controls */
+
+.select {
+  border-radius: 10px;
+  min-height: 38px;
+}
+
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  outline: none;
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--primary, #7c3aed);
+  box-shadow: none;
+}
+
+.range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--primary, #7c3aed);
+  box-shadow: none;
+}
+
+.range:focus-visible {
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.25);
+}
+
+/* Performance cards (Settings > Graphics). */
+.perf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.perf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  text-align: start;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.04);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color var(--speed) var(--ease), background-color var(--speed) var(--ease);
+}
+
+.perf-card:hover {
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.perf-card--active {
+  border-color: var(--primary, #7c3aed);
+  background: rgba(124, 58, 237, 0.1);
+}
+
+.perf-card__name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.perf-card__hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.switch-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.switch-row__label {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.switch-row__hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Native checkbox restyled as a switch. */
+.switch {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.3);
+  cursor: pointer;
+  transition: background-color var(--speed) var(--ease);
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  inset-inline-start: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform var(--speed) var(--ease);
+}
+
+.switch:checked {
+  background: var(--primary, #7c3aed);
+}
+
+.switch:checked::before {
+  transform: translateX(18px);
+}
+
+[dir="rtl"] .switch:checked::before {
+  transform: translateX(-18px);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--primary-soft, #a78bfa);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------- smooth scroll */
+
+html[data-scroll="smooth"] .content {
+  scroll-behavior: smooth;
+}
+
+/* ------------------------------------------------------------ lite mode */
+
+/* Lite: flat surfaces, no shadows, no motion. Fastest on weak GPUs. */
+html[data-perf="lite"] *,
+html[data-perf="lite"] *::before,
+html[data-perf="lite"] *::after {
+  animation: none !important;
+  transition: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+html[data-perf="lite"] .hero__bg {
+  display: none;
+}
+
+html[data-perf="lite"] .hero {
+  background: #13172a;
+}
+
+html[data-perf="lite"] .button:active:not(:disabled) {
+  transform: none;
+}

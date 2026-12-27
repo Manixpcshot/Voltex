@@ -166,6 +166,8 @@ function defaultSettings(): Settings {
     onPlay: "minimize",
     theme: "violet",
     curseforgeApiKey: "",
+    uiPerformance: "full",
+    smoothScroll: true,
     lastVersion: "1.21.4",
     showSnapshots: false,
     closeLauncherOnStart: false,

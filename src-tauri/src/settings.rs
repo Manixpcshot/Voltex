@@ -33,6 +33,10 @@ pub struct Settings {
     pub theme: String,
     /// Your own CurseForge API key (console.curseforge.com). Empty = CurseForge off.
     pub curseforge_api_key: String,
+    /// UI rendering: `full` (glass, shadows, animations) or `lite` (flat, faster on weak GPUs).
+    pub ui_performance: String,
+    /// Eased, pixel-based scrolling for long pages.
+    pub smooth_scroll: bool,
 }
 
 impl Default for Settings {
@@ -52,6 +56,8 @@ impl Default for Settings {
             on_play: "minimize".to_string(),
             theme: "violet".to_string(),
             curseforge_api_key: String::new(),
+            ui_performance: "full".to_string(),
+            smooth_scroll: true,
         }
     }
 }
@@ -94,6 +100,9 @@ impl Settings {
         self.curseforge_api_key = self.curseforge_api_key.trim().to_string();
         if !THEMES.contains(&self.theme.as_str()) {
             self.theme = "violet".to_string();
+        }
+        if !matches!(self.ui_performance.as_str(), "full" | "lite") {
+            self.ui_performance = "full".to_string();
         }
         if self.language != "en" && self.language != "fa" {
             self.language = "en".to_string();

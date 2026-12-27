@@ -23,7 +23,7 @@ import org.lwjgl.input.Keyboard;
         clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class VoltexHudMod {
     /** Shown on the menus and in the Voltex window. Keep in step with the mod version above. */
-    static final String VERSION = "0.5.0";
+    static final String VERSION = "0.5.1";
     /** Button id for the Voltex button added to the main and pause menus. */
     private static final int MENU_BUTTON_ID = 9340;
     private static KeyBinding openKey;
