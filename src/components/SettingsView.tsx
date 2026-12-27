@@ -89,6 +89,42 @@ export function SettingsView({
 
       <section className="card">
         <div className="card__head">
+          <span className="card__title">{t("settings.graphics")}</span>
+          <span className="card__hint">{t("settings.graphicsHint")}</span>
+        </div>
+        <div className="perf-grid" role="group">
+          {(["full", "lite"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`perf-card${draft.uiPerformance === mode ? " perf-card--active" : ""}`}
+              aria-pressed={draft.uiPerformance === mode}
+              onClick={() => {
+                document.documentElement.dataset.perf = mode;
+                update("uiPerformance", mode);
+              }}
+            >
+              <span className="perf-card__name">{t(`settings.perf.${mode}` as TranslationKey)}</span>
+              <span className="perf-card__hint">{t(`settings.perf.${mode}Hint` as TranslationKey)}</span>
+            </button>
+          ))}
+        </div>
+        <label className="switch-row">
+          <span className="switch-row__text">
+            <span className="switch-row__label">{t("settings.smoothScroll")}</span>
+            <span className="switch-row__hint">{t("settings.smoothScrollHint")}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="switch"
+            checked={draft.smoothScroll}
+            onChange={(event) => update("smoothScroll", event.target.checked)}
+          />
+        </label>
+      </section>
+
+      <section className="card">
+        <div className="card__head">
           <span className="card__title">{t("settings.language")}</span>
           <span className="card__hint">{t("settings.languageHint")}</span>
         </div>

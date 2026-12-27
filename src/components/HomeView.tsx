@@ -1,6 +1,5 @@
 import type { ProgressEvent, Settings, SystemInfo, VersionDetail, JavaInstallation } from "../api";
 import type { AccountStore, InstalledVersion, VersionPlaytime, VersionsResponse } from "../api";
-import { formatBytes, formatDate } from "../format";
 import { useI18n } from "../language";
 import { IconCoffee, IconFolder, IconMemory } from "./Icons";
 import heroBackground from "../assets/hero-bg.jpg";
@@ -56,7 +55,7 @@ export function HomeView({
   onActivateAccount,
   onOpenAccounts,
 }: HomeViewProps) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
 
   const current = installed.find((entry) => entry.id === selectedVersion);
   const isInstalled = Boolean(current?.hasClient);
@@ -72,13 +71,8 @@ export function HomeView({
         <img className="hero__bg" src={heroBackground} alt="" aria-hidden="true" />
         <div className="hero__shade" />
         <div className="hero__content">
-          <div className="hero__chips">
-            <span className="chip">Voltex</span>
-            {java ? <span className="chip">Java {java.major}</span> : null}
-            {detail ? <span className="chip">{t("versions.javaRequired", { major: detail.javaMajor })}</span> : null}
-          </div>
-          <h2 className="hero__title hero__title--big num">{selectedVersion || t("home.noVersion")}</h2>
-          <div className="hero__chips">
+          <h2 className="hero__title num">{selectedVersion || t("home.noVersion")}</h2>
+          <div className="hero__meta">
             <span className={`chip ${isInstalled ? "chip--solid" : ""}`}>
               {isInstalled ? t("home.installed") : t("home.notInstalled")}
             </span>
@@ -153,29 +147,14 @@ export function HomeView({
       <div className="stat-row">
         <div className="stat">
           <span className="stat__icon">
-            <IconMemory size={19} />
-          </span>
-          <div className="stat__body">
-            <span className="stat__label">{t("home.version")}</span>
-            <span className="stat__value num">{selectedVersion || "—"}</span>
-            <span className="stat__hint">
-              {isInstalled ? t("home.installed") : t("home.notInstalled")}
-            </span>
-          </div>
-        </div>
-
-        <div className="stat">
-          <span className="stat__icon">
-            <IconCoffee size={19} />
+            <IconCoffee size={17} />
           </span>
           <div className="stat__body">
             <span className="stat__label">{t("home.java")}</span>
-            <span className="stat__value num">
-              {java ? `Java ${java.major}` : t("settings.javaNone").split(".")[0]}
-            </span>
+            <span className="stat__value num">{java ? `Java ${java.major}` : "—"}</span>
             <span className="stat__hint">
               {java
-                ? `${java.vendor} · ${javaCompatible ? t("settings.javaCompatible") : t("settings.javaIncompatible")}`
+                ? javaCompatible ? t("settings.javaCompatible") : t("settings.javaIncompatible")
                 : t("versions.javaRequired", { major: detail?.javaMajor ?? 21 })}
             </span>
           </div>
@@ -183,13 +162,11 @@ export function HomeView({
 
         <div className="stat">
           <span className="stat__icon">
-            <IconMemory size={19} />
+            <IconMemory size={17} />
           </span>
           <div className="stat__body">
             <span className="stat__label">{t("home.memory")}</span>
-            <span className="stat__value num">
-              {settings.ramMinMb}–{settings.ramMaxMb} MB
-            </span>
+            <span className="stat__value num">{settings.ramMinMb}–{settings.ramMaxMb} MB</span>
             <span className="stat__hint num">
               {t("home.memoryHint", { used: settings.ramMaxMb, total: system.totalMemoryMb })}
             </span>
@@ -198,69 +175,20 @@ export function HomeView({
 
         <div className="stat">
           <span className="stat__icon">
-            <IconFolder size={19} />
+            <IconFolder size={17} />
           </span>
           <div className="stat__body">
             <span className="stat__label">{t("home.gameDir")}</span>
             <span className="stat__value" title={settings.gameDir}>
               {settings.gameDir.split(/[\\/]/).filter(Boolean).slice(-1)[0] || "—"}
             </span>
-            <button
-              type="button"
-              className="button button--ghost button--sm"
-              style={{ paddingInline: 0, justifyContent: "flex-start" }}
-              onClick={onOpenFolder}
-            >
+            <button type="button" className="stat__link" onClick={onOpenFolder}>
               {t("home.openFolder")}
             </button>
           </div>
         </div>
       </div>
 
-      {!progress ? (
-        <section className="card">
-          <div className="card__head">
-            <span className="card__title">{t("home.quickStats")}</span>
-            {detail ? (
-              <span className="badge badge--accent">
-                {t("versions.javaRequired", { major: detail.javaMajor })}
-              </span>
-            ) : null}
-          </div>
-          <div className="stat-row">
-            <div className="stat">
-              <div className="stat__body">
-                <span className="stat__label">{t("versions.filter.release")}</span>
-                <span className="stat__value">
-                  {formatDate(detail?.releaseTime ?? "", language)}
-                </span>
-              </div>
-            </div>
-            <div className="stat">
-              <div className="stat__body">
-                <span className="stat__label">Libraries</span>
-                <span className="stat__value">{detail?.libraryCount ?? "—"}</span>
-              </div>
-            </div>
-            <div className="stat">
-              <div className="stat__body">
-                <span className="stat__label">Assets</span>
-                <span className="stat__value">
-                  {detail ? formatBytes(detail.assetSize, language) : "—"}
-                </span>
-              </div>
-            </div>
-            <div className="stat">
-              <div className="stat__body">
-                <span className="stat__label">Client jar</span>
-                <span className="stat__value">
-                  {detail ? formatBytes(detail.clientSize, language) : "—"}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : null}
     </>
   );
 }

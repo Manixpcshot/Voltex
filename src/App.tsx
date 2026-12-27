@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { installSmoothScroll } from "./smoothScroll";
 import {
   api,
   isBrowserPreview,
@@ -63,6 +64,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = settings?.theme ?? "violet";
   }, [settings?.theme]);
+  useEffect(() => installSmoothScroll(), []);
+  useEffect(() => {
+    document.documentElement.dataset.perf = settings?.uiPerformance ?? "full";
+    document.documentElement.dataset.scroll = settings?.smoothScroll === false ? "auto" : "smooth";
+  }, [settings?.uiPerformance, settings?.smoothScroll]);
   const [exclusive, setExclusive] = useState<ExclusiveVersion[]>([]);
   const [accounts, setAccounts] = useState<AccountStore | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);

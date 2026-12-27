@@ -14,6 +14,7 @@ import "@fontsource/vazirmatn/700.css";
 
 import "./styles/theme.css";
 import "./styles/app.css";
+import "./styles/polish.css";
 import App from "./App";
 
 const container = document.getElementById("root");

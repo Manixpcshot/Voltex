@@ -82,6 +82,10 @@ export interface Settings {
   theme: ThemeId;
   /** Your own CurseForge API key. Stored only in launcher settings. */
   curseforgeApiKey: string;
+  /** `lite` turns off glass, shadows and animations for weaker GPUs. */
+  uiPerformance: "full" | "lite";
+  /** Eased scrolling for long pages. */
+  smoothScroll: boolean;
 }
 
 export type ModProvider = "modrinth" | "curseforge";
