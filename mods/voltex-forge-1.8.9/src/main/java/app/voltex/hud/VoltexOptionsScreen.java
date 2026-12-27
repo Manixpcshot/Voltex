@@ -2,7 +2,6 @@ package app.voltex.hud;
 
 import net.minecraft.client.gui.GuiControls;
 import net.minecraft.client.gui.GuiLanguage;
-import net.minecraft.client.gui.GuiResourcePacks;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiScreenOptionsSounds;
 import net.minecraft.client.gui.GuiVideoSettings;
@@ -60,8 +59,6 @@ public final class VoltexOptionsScreen extends GuiScreen {
                 () -> mc.displayGuiScreen(new GuiControls(this, mc.gameSettings))));
         tiles.add(new Tile("Music & sounds", "Volume for every sound source",
                 () -> mc.displayGuiScreen(new GuiScreenOptionsSounds(this, mc.gameSettings))));
-        tiles.add(new Tile("Resource packs", "Textures and pack order",
-                () -> mc.displayGuiScreen(new GuiResourcePacks(this))));
         tiles.add(new Tile("Language", "Interface language",
                 () -> mc.displayGuiScreen(new GuiLanguage(this, mc.gameSettings, mc.getLanguageManager()))));
         tiles.add(new Tile("Voltex HUD", "Modules, layout, theme and performance",
