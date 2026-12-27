@@ -161,10 +161,16 @@ final class Ui {
 
     /** Limits drawing to a rectangle (scaled GUI units). Pair with clipEnd(). */
     static void clipBegin(int x, int y, int w, int h) {
+        // A negative size is invalid for glScissor and fills the log with GL errors every frame.
+        // On a very small window the body can have no room, so draw nothing there.
+        if (w <= 0 || h <= 0) {
+            clipEnd();
+            return;
+        }
         Minecraft mc = Minecraft.getMinecraft();
         int sf = new ScaledResolution(mc).getScaleFactor();
         GL11.glEnable(GL11.GL_SCISSOR_TEST);
-        GL11.glScissor(x * sf, mc.displayHeight - (y + h) * sf, w * sf, h * sf);
+        GL11.glScissor(Math.max(0, x * sf), Math.max(0, mc.displayHeight - (y + h) * sf), w * sf, h * sf);
     }
 
     static void clipEnd() {
@@ -189,5 +195,36 @@ final class Ui {
 
     private static int lerp(int a, int b, float k) {
         return Math.round(a + (b - a) * k);
+    }
+
+    /** A filled disc drawn row by row. Used for soft background glows. */
+    static void disc(int cx, int cy, int r, int color) {
+        if (r <= 0) {
+            return;
+        }
+        for (int dy = -r; dy <= r; dy += 2) {
+            int half = (int) Math.sqrt((double) (r * r - dy * dy));
+            rect(cx - half, cy + dy, half * 2, 2, color);
+        }
+    }
+
+    /** Soft radial glow: stacked discs with rising alpha. Skipped on Low quality. */
+    static void glow(int cx, int cy, int r, int color, float open) {
+        if (quality() == QUALITY_LOW || open <= 0f) {
+            return;
+        }
+        int rings = quality() == QUALITY_HIGH ? 6 : 3;
+        for (int i = rings; i >= 1; i--) {
+            float k = i / (float) rings;
+            disc(cx, cy, Math.round(r * k), fade(color, (1f - k) * 0.22f * open + 0.02f));
+        }
+    }
+
+    /** The Voltex mark: a gradient tile with a V. */
+    static void brandMark(int x, int y, int size, int accent, float open) {
+        gradient(x, y, size, size, fade(accent, open), fade(mix(accent, 0xFF000000, 0.45f), open));
+        outline(x, y, size, size, fade(0x44FFFFFF, open));
+        textCentered(Minecraft.getMinecraft().fontRendererObj, "V", x + size / 2,
+                y + (size - 8) / 2, fade(0xFFFFFFFF, open), false);
     }
 }

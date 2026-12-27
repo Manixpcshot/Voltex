@@ -1,13 +1,12 @@
 package app.voltex.hud;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.client.event.GuiScreenEvent;
+import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
@@ -19,13 +18,11 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 
 /** Voltex HUD for Forge 1.8.9: FPS / CPS / WASD overlay, a customizable menu and a HUD editor. */
-@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.5.0",
+@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.6.0",
         clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class VoltexHudMod {
     /** Shown on the menus and in the Voltex window. Keep in step with the mod version above. */
-    static final String VERSION = "0.5.1";
-    /** Button id for the Voltex button added to the main and pause menus. */
-    private static final int MENU_BUTTON_ID = 9340;
+    static final String VERSION = "0.6.0";
     private static KeyBinding openKey;
     /** Last frame's state for each element's shortcut, so a held key toggles only once. */
     private static final boolean[] prevShortcut = new boolean[HudElement.values().length];
@@ -59,31 +56,20 @@ public final class VoltexHudMod {
         }
     }
 
-    /** Adds a Voltex button to the bottom-right corner of the main and pause menus. */
+    /**
+     * Swaps the vanilla title and pause screens for the Voltex ones, when the
+     * "custom menus" option is on. Only the screen object is replaced, so the
+     * game keeps opening the same screens at the same moments.
+     */
     @SubscribeEvent
-    public void onGuiInit(GuiScreenEvent.InitGuiEvent.Post event) {
-        if (event.gui instanceof GuiMainMenu || event.gui instanceof GuiIngameMenu) {
-            ScaledResolution res = new ScaledResolution(Minecraft.getMinecraft());
-            event.buttonList.add(new GuiButton(MENU_BUTTON_ID, res.getScaledWidth() - 108,
-                    res.getScaledHeight() - 28, 100, 20, "Voltex"));
+    public void onGuiOpen(GuiOpenEvent event) {
+        if (!HudConfig.get().customMenus) {
+            return;
         }
-    }
-
-    @SubscribeEvent
-    public void onGuiAction(GuiScreenEvent.ActionPerformedEvent.Post event) {
-        if (event.button.id == MENU_BUTTON_ID) {
-            Minecraft.getMinecraft().displayGuiScreen(new VoltexGui(event.gui));
-        }
-    }
-
-    /** A small badge on the main menu, so it is clear the Voltex suite is installed. */
-    @SubscribeEvent
-    public void onGuiDraw(GuiScreenEvent.DrawScreenEvent.Post event) {
         if (event.gui instanceof GuiMainMenu) {
-            Minecraft mc = Minecraft.getMinecraft();
-            ScaledResolution res = new ScaledResolution(mc);
-            Ui.text(mc.fontRendererObj, "Voltex HUD " + VERSION, 4, res.getScaledHeight() - 12,
-                    Theme.accent(), true);
+            event.gui = new VoltexMainMenu();
+        } else if (event.gui instanceof GuiIngameMenu) {
+            event.gui = new VoltexPauseMenu();
         }
     }
 
