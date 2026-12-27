@@ -9,11 +9,19 @@
  */
 
 const SCROLLER = ".content";
-const EASE = 0.16;
+/**
+ * Time constant of the glide, in milliseconds. The position closes about 63%
+ * of the remaining distance every TAU ms, so the feel is the same on 60 Hz
+ * and 144 Hz screens (a fixed per-frame step was faster on high-refresh ones).
+ */
+const TAU = 110;
+/** Stop gliding once this close to the target (px). */
+const SNAP = 0.5;
 
 interface Glide {
   target: number;
   frame: number | null;
+  last: number;
 }
 
 const glides = new WeakMap<HTMLElement, Glide>();
@@ -42,20 +50,29 @@ function scrollerFor(target: EventTarget | null): HTMLElement | null {
   return null;
 }
 
-function step(el: HTMLElement) {
+function step(el: HTMLElement, now: number) {
   const glide = glides.get(el);
   if (!glide) {
     return;
   }
+  const dt = Math.min(64, Math.max(0, now - glide.last));
+  glide.last = now;
   const current = el.scrollTop;
   const diff = glide.target - current;
-  if (Math.abs(diff) < 0.5) {
+  if (Math.abs(diff) < SNAP) {
     el.scrollTop = glide.target;
     glide.frame = null;
     return;
   }
-  el.scrollTop = current + diff * EASE;
-  glide.frame = requestAnimationFrame(() => step(el));
+  // Frame-rate independent exponential approach.
+  const k = 1 - Math.exp(-dt / TAU);
+  el.scrollTop = current + diff * k;
+  glide.frame = requestAnimationFrame((t) => step(el, t));
+}
+
+function startGlide(el: HTMLElement, glide: Glide) {
+  glide.last = performance.now();
+  glide.frame = requestAnimationFrame((t) => step(el, t));
 }
 
 function onWheel(event: WheelEvent) {
@@ -69,7 +86,7 @@ function onWheel(event: WheelEvent) {
   event.preventDefault();
   let glide = glides.get(el);
   if (!glide) {
-    glide = { target: el.scrollTop, frame: null };
+    glide = { target: el.scrollTop, frame: null, last: 0 };
     glides.set(el, glide);
   }
   // Keep the glide in sync if the user moved the scrollbar meanwhile.
@@ -81,7 +98,7 @@ function onWheel(event: WheelEvent) {
   const max = el.scrollHeight - el.clientHeight;
   glide.target = Math.max(0, Math.min(max, glide.target + event.deltaY * unit));
   if (glide.frame === null) {
-    glide.frame = requestAnimationFrame(() => step(el));
+    startGlide(el, glide);
   }
 }
 

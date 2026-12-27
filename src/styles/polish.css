@@ -281,8 +281,11 @@
 
 /* -------------------------------------------------------- smooth scroll */
 
-html[data-scroll="smooth"] .content {
-  scroll-behavior: smooth;
+/* The wheel glide in smoothScroll.ts drives .content by setting scrollTop each
+   frame. A CSS smooth-scroll here would restart its own animation on every frame
+   and fight the glide, which made scrolling feel stuck. Keep it instant. */
+.content {
+  scroll-behavior: auto;
 }
 
 /* ------------------------------------------------------------ lite mode */
