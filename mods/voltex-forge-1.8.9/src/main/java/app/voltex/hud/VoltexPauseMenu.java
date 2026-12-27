@@ -1,7 +1,6 @@
 package app.voltex.hud;
 
 import net.minecraft.client.gui.GuiMultiplayer;
-import net.minecraft.client.gui.GuiOptions;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.WorldClient;
@@ -42,7 +41,7 @@ public final class VoltexPauseMenu extends GuiScreen {
 
     public VoltexPauseMenu() {
         // Start closed so the panel slides in each time the menu opens.
-        Ui.set("pause.open", 0f);
+        Ui.restart("pause.open");
     }
 
     @Override
@@ -50,7 +49,7 @@ public final class VoltexPauseMenu extends GuiScreen {
         items.clear();
         items.add(new Item("Back to game", this::resume, true, false));
         items.add(new Item("Voltex Menu", () -> mc.displayGuiScreen(new VoltexGui(this)), false, false));
-        items.add(new Item("Options", () -> mc.displayGuiScreen(new GuiOptions(this, mc.gameSettings)), false, false));
+        items.add(new Item("Options", () -> mc.displayGuiScreen(new VoltexOptionsScreen(this)), false, false));
         items.add(new Item("Quit to title", this::quitToTitle, false, true));
     }
 
@@ -79,7 +78,7 @@ public final class VoltexPauseMenu extends GuiScreen {
         this.mouseY = my;
         Ui.beginFrame();
         int accent = Theme.accent();
-        float open = Ui.animate("pause.open", 1f);
+        float open = Ui.reveal("pause.open", 260);
 
         // Dim the world behind the menu, and slide the panel in from the left.
         Ui.gradient(0, 0, width, height, Ui.fade(0x88000000, open), Ui.fade(0xB3000000, open));
@@ -87,11 +86,12 @@ public final class VoltexPauseMenu extends GuiScreen {
         int pw = PANEL_W;
         int px = 16 - Math.round((1f - open) * 24f);
         int py = (height - ph) / 2;
+        Ui.halo(px, py, pw, ph, accent, open);
         Ui.glass(px, py, pw, ph, Theme.panel(), 0.94f, open);
-        Ui.rect(px, py, pw, 2, Ui.fade(accent, open));
+        Ui.hgradient(px, py, pw, 2, Ui.fade(accent, open), Ui.fade(Theme.secondary(), open));
 
         Ui.brandMark(px + 16, py + 18, 28, accent, open);
-        Ui.text(fontRendererObj, "PAUSED", px + 52, py + 18, Ui.fade(Theme.text(), open), false);
+        Ui.title(fontRendererObj, "PAUSED", px + 52, py + 16, Ui.fade(Theme.text(), open), 1.15f);
         Ui.text(fontRendererObj, serverName(), px + 52, py + 30, Ui.fade(Theme.muted(), open), false);
         Ui.rect(px + 16, py + 56, pw - 32, 1, Ui.fade(0x22FFFFFF, open));
 
@@ -125,7 +125,11 @@ public final class VoltexPauseMenu extends GuiScreen {
         } else {
             fill = Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.07f + 0.1f * hv);
         }
-        Ui.surface(item.x, item.y, w, BTN_H, fill, item.primary ? 0.96f : 0.86f, open);
+        if (item.primary) {
+            Ui.hgradient(item.x, item.y, w, BTN_H, Ui.fade(fill, open), Ui.fade(Theme.secondary(), open));
+        } else {
+            Ui.surface(item.x, item.y, w, BTN_H, fill, 0.86f, open);
+        }
         Ui.text(fontRendererObj, item.label, item.x + 14, item.y + (BTN_H - 8) / 2,
                 Ui.fade(item.danger ? 0xFFFCA5A5 : Theme.text(), open), false);
     }

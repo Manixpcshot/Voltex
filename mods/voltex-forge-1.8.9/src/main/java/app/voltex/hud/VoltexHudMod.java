@@ -18,11 +18,11 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 
 /** Voltex HUD for Forge 1.8.9: FPS / CPS / WASD overlay, a customizable menu and a HUD editor. */
-@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.6.0",
+@Mod(modid = "voltexhud", name = "Voltex HUD", version = "0.7.0",
         clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class VoltexHudMod {
     /** Shown on the menus and in the Voltex window. Keep in step with the mod version above. */
-    static final String VERSION = "0.6.0";
+    static final String VERSION = "0.7.0";
     private static KeyBinding openKey;
     /** Last frame's state for each element's shortcut, so a held key toggles only once. */
     private static final boolean[] prevShortcut = new boolean[HudElement.values().length];
