@@ -10,25 +10,34 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The Voltex menu. A glass window with a header (search), a row of tabs, and
- * a body of cards, sliders and switches. Opened with Right Shift in game, or
- * from the Voltex button on the main menu.
+ * The Voltex menu. A glass window with a brand sidebar, section navigation and a
+ * content area of cards, sliders and switches. Opened with Right Shift in game,
+ * from the Voltex Menu button on the title screen, or from the pause menu.
  */
 public final class VoltexGui extends GuiScreen {
     private static final String[] TABS = {"Modules", "Layout", "Appearance", "Performance", "Presets"};
-    private static final int PANEL_W = 580;
-    private static final int PANEL_H = 330;
-    private static final int TABS_Y = 44;
-    private static final int TABS_H = 22;
-    private static final int BODY_Y = 74;
-    private static final int FOOTER = 22;
-    private static final int PAD = 12;
+    private static final String[] TAB_HINTS = {
+            "Show, hide and bind every HUD module.",
+            "Move, resize and snap elements with the mouse.",
+            "Colours, glass and sizing of the whole HUD.",
+            "Graphics quality, motion and the FPS counter.",
+            "Save the whole setup to a slot and load it later.",
+    };
+    private static final int PANEL_W = 640;
+    private static final int PANEL_H = 360;
+    private static final int SIDE_W = 152;
+    private static final int PAD = 16;
+    private static final int HEAD_H = 52;
+    private static final int FOOT_H = 26;
+    private static final int NAV_Y = 96;
+    private static final int NAV_H = 28;
+    private static final int NAV_GAP = 4;
     private static final int CARD_H = 42;
     private static final int CARD_GAP = 6;
     private static final int ROW = 24;
     private static final int SLIDER_ROW = 32;
-    private static final int CHIP_W = 58;
-    private static final int SEARCH_W = 150;
+    private static final int CHIP_W = 60;
+    private static final int SEARCH_W = 160;
 
     private final GuiScreen parent;
     private final List<Hit> hits = new ArrayList<Hit>();
@@ -36,7 +45,7 @@ public final class VoltexGui extends GuiScreen {
     private int tab;
     private int mouseX;
     private int mouseY;
-    /** Target scroll offset of the module grid in pixels. The wheel moves it; drawing eases toward it. */
+    /** Target scroll offset of the module grid in pixels. Drawing eases toward it. */
     private int scrollTarget;
     /** True when the module grid is longer than the window and can scroll. */
     private boolean scrollable;
@@ -98,7 +107,6 @@ public final class VoltexGui extends GuiScreen {
         Ui.beginFrame();
         HudConfig cfg = HudConfig.get();
         int accent = Theme.accent();
-        int panel = Theme.panel();
         float open = Ui.animate("menu.open", 1f);
         hits.clear();
 
@@ -108,92 +116,101 @@ public final class VoltexGui extends GuiScreen {
         int py = (height - ph) / 2 + Math.round((1f - open) * 14f);
 
         Ui.gradient(0, 0, width, height, Ui.fade(0x66000000, open), Ui.fade(0x99000000, open));
-        Ui.glass(px, py, pw, ph, panel, 0.9f, open);
-        Ui.rect(px + PAD, py, pw - PAD * 2, 1, Ui.fade(accent, open));
+        Ui.glass(px, py, pw, ph, Theme.panel(), 0.94f, open);
+        Ui.rect(px, py, pw, 2, Ui.fade(accent, open));
 
-        drawHeader(px, py, pw, cfg, open);
-        drawTabs(px, py, pw, open);
+        drawSidebar(px, py, ph, cfg, open);
 
-        int cx = px + PAD;
-        int cy = py + BODY_Y;
-        int cw = pw - PAD * 2;
-        int availH = ph - BODY_Y - FOOTER - 4;
+        int cx = px + SIDE_W + PAD;
+        int cw = pw - SIDE_W - PAD * 2;
+        drawHeader(cx, py, cw, open);
+
+        int bodyY = py + HEAD_H;
+        int availH = ph - HEAD_H - FOOT_H - 4;
         switch (tab) {
             case 0:
-                drawModules(cx, cy, cw, availH, cfg, open);
+                drawModules(cx, bodyY, cw, availH, cfg, open);
                 break;
             case 1:
-                drawLayout(cx, cy, cw, open);
+                drawLayout(cx, bodyY, cw, open);
                 break;
             case 2:
-                drawAppearance(cx, cy, cw, cfg, open);
+                drawAppearance(cx, bodyY, cw, cfg, open);
                 break;
             case 3:
-                drawMotion(cx, cy, cw, cfg, open);
+                drawPerformance(cx, bodyY, cw, cfg, open);
                 break;
             default:
-                drawPresets(cx, cy, cw, open);
+                drawPresets(cx, bodyY, cw, open);
                 break;
         }
 
+        // Footer: a divider, then the key hint on the left and the version on the right.
+        int fy = py + ph - FOOT_H;
+        Ui.rect(cx, fy, cw, 1, Ui.fade(0x22FFFFFF, open));
         String footer = listening >= 0
                 ? "Press a key to bind · Esc cancels · Backspace clears"
                 : scrollable && tab == 0
                         ? "Mouse wheel scrolls · Right Shift closes · saves automatically"
                         : "Right Shift closes · changes save automatically";
-        Ui.text(fontRendererObj, footer, px + PAD, py + ph - 14, Ui.fade(Theme.muted(), open), false);
-        String version = "v" + VoltexHudMod.VERSION;
-        Ui.text(fontRendererObj, version, px + pw - PAD - fontRendererObj.getStringWidth(version), py + ph - 14,
-                Ui.fade(Theme.muted(), open), false);
+        Ui.text(fontRendererObj, footer, cx, fy + 9, Ui.fade(Theme.muted(), open), false);
     }
 
-    /** Logo, title and the search box. */
-    private void drawHeader(int px, int py, int pw, HudConfig cfg, float open) {
+    /** Brand block and section list on the left. */
+    private void drawSidebar(int px, int py, int ph, HudConfig cfg, float open) {
         int accent = Theme.accent();
-        Ui.gradient(px + PAD, py + 10, 22, 22, Ui.fade(accent, open),
-                Ui.fade(Ui.mix(accent, 0xFF000000, 0.45f), open));
-        Ui.textCentered(fontRendererObj, "V", px + PAD + 11, py + 17, Ui.fade(0xFFFFFFFF, open), false);
-        Ui.text(fontRendererObj, "Voltex", px + PAD + 30, py + 11, Ui.fade(Theme.text(), open), cfg.shadow);
-        Ui.text(fontRendererObj, "HUD suite", px + PAD + 30, py + 24, Ui.fade(Theme.muted(), open), false);
+        Ui.rect(px, py, SIDE_W, ph, Ui.fade(0x33000000, open));
+        Ui.rect(px + SIDE_W, py + 14, 1, ph - 28, Ui.fade(0x1AFFFFFF, open));
 
-        int sx = px + pw - PAD - SEARCH_W;
-        int sy = py + 10;
-        boolean focus = searchFocused;
-        float hv = Ui.animate("hover.search", hover(sx, sy, SEARCH_W, 20) ? 1f : 0f);
-        Ui.surface(sx, sy, SEARCH_W, 20, Ui.mix(Theme.panel(), 0xFFFFFFFF, focus ? 0.16f : 0.06f + 0.04f * hv),
-                0.95f, open);
-        if (focus) {
-            Ui.outline(sx, sy, SEARCH_W, 20, Ui.fade(accent, open));
+        Ui.brandMark(px + PAD, py + 16, 26, accent, open);
+        Ui.text(fontRendererObj, "VOLTEX", px + PAD + 34, py + 16, Ui.fade(Theme.text(), open), cfg.shadow);
+        Ui.text(fontRendererObj, "HUD suite v" + VoltexHudMod.VERSION, px + PAD + 34, py + 28,
+                Ui.fade(Theme.muted(), open), false);
+
+        // One indicator slides between the sections, so the selection feels connected.
+        float indicatorY = Ui.animate("nav.y", NAV_Y + tab * (NAV_H + NAV_GAP));
+        Ui.rect(px + 8, Math.round(py + indicatorY), 3, NAV_H, Ui.fade(accent, open));
+        for (int i = 0; i < TABS.length; i++) {
+            int ny = py + NAV_Y + i * (NAV_H + NAV_GAP);
+            int nx = px + 8;
+            int nw = SIDE_W - 16;
+            float hv = Ui.animate("hover.nav" + i, hover(nx, ny, nw, NAV_H) ? 1f : 0f);
+            boolean selected = i == tab;
+            if (selected) {
+                Ui.surface(nx + 4, ny, nw - 4, NAV_H, accent, 0.18f, open);
+            } else if (hv > 0f) {
+                Ui.rect(nx + 4, ny, nw - 4, NAV_H, Ui.fade(0x14FFFFFF, hv * open));
+            }
+            Ui.text(fontRendererObj, TABS[i], nx + 14, ny + (NAV_H - 8) / 2,
+                    Ui.fade(selected ? Theme.text() : Ui.mix(Theme.muted(), Theme.text(), hv), open), false);
+            final int index = i;
+            hits.add(new Hit(nx, ny, nw, NAV_H, () -> selectTab(index), null));
+        }
+    }
+
+    /** Section title, its hint, and the module search box on the module tab. */
+    private void drawHeader(int cx, int py, int cw, float open) {
+        Ui.text(fontRendererObj, TABS[tab], cx, py + 16, Ui.fade(Theme.text(), open), false);
+        Ui.text(fontRendererObj, TAB_HINTS[tab], cx, py + 30, Ui.fade(Theme.muted(), open), false);
+        if (tab != 0) {
+            return;
+        }
+        int sx = cx + cw - SEARCH_W;
+        int sy = py + 14;
+        float hv = Ui.animate("hover.search", hover(sx, sy, SEARCH_W, 22) ? 1f : 0f);
+        Ui.surface(sx, sy, SEARCH_W, 22, Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.05f + 0.04f * hv), 0.95f, open);
+        if (searchFocused) {
+            Ui.outline(sx, sy, SEARCH_W, 22, Ui.fade(Theme.accent(), open));
         }
         boolean blink = (System.currentTimeMillis() / 500) % 2 == 0;
-        boolean empty = search.isEmpty() && !focus;
-        String shown = empty ? "Search modules" : search + (focus && blink ? "_" : "");
-        Ui.text(fontRendererObj, shown, sx + 6, sy + 6,
+        boolean empty = search.isEmpty() && !searchFocused;
+        String shown = empty ? "Search modules" : search + (searchFocused && blink ? "_" : "");
+        Ui.text(fontRendererObj, shown, sx + 7, sy + 7,
                 Ui.fade(empty ? Theme.muted() : Theme.text(), open), false);
-        hits.add(new Hit(sx, sy, SEARCH_W, 20, () -> {
+        hits.add(new Hit(sx, sy, SEARCH_W, 22, () -> {
             searchFocused = true;
             listening = -1;
         }, null));
-    }
-
-    /** Tab row with a glass indicator that slides to the selected tab. */
-    private void drawTabs(int px, int py, int pw, float open) {
-        int accent = Theme.accent();
-        int tw = (pw - PAD * 2 - (TABS.length - 1) * 4) / TABS.length;
-        float target = px + PAD + tab * (tw + 4);
-        float ix = Ui.animate("tab.x", target);
-        Ui.surface(Math.round(ix), py + TABS_Y, tw, TABS_H, accent, 0.5f, open);
-        for (int i = 0; i < TABS.length; i++) {
-            int tx = px + PAD + i * (tw + 4);
-            float hv = Ui.animate("hover.tab" + i, hover(tx, py + TABS_Y, tw, TABS_H) ? 1f : 0f);
-            if (i != tab) {
-                Ui.rect(tx, py + TABS_Y, tw, TABS_H, Ui.fade(0x14FFFFFF, hv * open));
-            }
-            Ui.textCentered(fontRendererObj, TABS[i], tx + tw / 2, py + TABS_Y + 7,
-                    Ui.fade(i == tab ? Theme.text() : Theme.muted(), open), false);
-            final int index = i;
-            hits.add(new Hit(tx, py + TABS_Y, tw, TABS_H, () -> selectTab(index), null));
-        }
     }
 
     private void selectTab(int index) {
@@ -202,7 +219,7 @@ public final class VoltexGui extends GuiScreen {
         searchFocused = false;
     }
 
-    /** Module cards in two columns, scrolled by row so the grid fits the window. */
+    /** Module cards in two columns, scrolled by pixel with easing, clipped to the body. */
     private void drawModules(int x, int y, int w, int availH, HudConfig cfg, float open) {
         String needle = search.toLowerCase(Locale.ROOT).trim();
         HudElement[] all = HudElement.values();
@@ -212,8 +229,8 @@ public final class VoltexGui extends GuiScreen {
                 shown.add(i);
             }
         }
+        scrollable = false;
         if (shown.isEmpty()) {
-            scrollable = false;
             Ui.text(fontRendererObj, "No module matches \"" + search + "\"", x, y + 4,
                     Ui.fade(Theme.muted(), open), false);
             return;
@@ -227,10 +244,9 @@ public final class VoltexGui extends GuiScreen {
         scrollable = maxScroll > 0;
         // Ease toward the target so the wheel moves the grid smoothly.
         float offset = Ui.animate("scroll.modules", scrollTarget);
-        // Cards are cut at the grid edges by a scissor, so they slide in and out smoothly.
         bodyTop = y;
         bodyBottom = y + availH;
-        Ui.clipBegin(x - 2, y, w + 6, availH);
+        Ui.clipBegin(x - 2, y, w + 4, availH);
         for (int r = 0; r < rows; r++) {
             int cy = y + r * rowH - Math.round(offset);
             if (cy + CARD_H <= y || cy >= y + availH) {
@@ -256,9 +272,9 @@ public final class VoltexGui extends GuiScreen {
         boolean on = cfg.visible[idx];
         float hv = Ui.animate("card." + idx, hover(x, y, w, CARD_H) ? 1f : 0f);
         float onV = Ui.animate("cardon." + idx, on ? 1f : 0f);
-        int tint = Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.03f + 0.06f * hv);
-        Ui.surface(x, y, w, CARD_H, tint, 0.9f, open);
-        Ui.rect(x, y + 7, 3, CARD_H - 14, Ui.fade(Ui.mix(Theme.muted(), Theme.accent(), onV), open));
+        int tint = Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.03f + 0.05f * hv);
+        Ui.surface(x, y, w, CARD_H, tint, 0.92f, open);
+        Ui.rect(x, y + 8, 3, CARD_H - 16, Ui.fade(Ui.mix(Theme.muted(), Theme.accent(), onV), open));
         Ui.text(fontRendererObj, element.label(), x + 12, y + 7, Ui.fade(Theme.text(), open), false);
         Ui.text(fontRendererObj, element.description(), x + 12, y + 23, Ui.fade(Theme.muted(), open), false);
 
@@ -267,7 +283,7 @@ public final class VoltexGui extends GuiScreen {
         int chipY = y + 13;
         boolean binding = listening == idx;
         String label = binding ? "press a key" : keyName(cfg.keys[idx]);
-        int chipFill = binding ? Theme.accent() : Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.14f);
+        int chipFill = binding ? Theme.accent() : Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.12f);
         Ui.rect(chipX, chipY, CHIP_W, 16, Ui.fade(chipFill, open));
         Ui.textCentered(fontRendererObj, label, chipX + CHIP_W / 2, chipY + 4,
                 Ui.fade(binding ? Theme.panel() : Theme.text(), open), false);
@@ -284,20 +300,18 @@ public final class VoltexGui extends GuiScreen {
     }
 
     private void drawLayout(int x, int y, int w, float open) {
-        Ui.text(fontRendererObj, "Move, resize and snap every HUD element with the mouse.", x, y,
-                Ui.fade(Theme.text(), open), false);
-        button(x, y + 22, w, 26, "Open layout editor", "layout.edit", open, true, () ->
+        button(x, y + 8, w, 30, "Open layout editor", "layout.edit", open, true, () ->
                 mc.displayGuiScreen(new HudEditorGui(this)));
-        button(x, y + 56, w, 26, "Reset positions and sizes", "layout.reset", open, false, () ->
+        button(x, y + 46, w, 30, "Reset positions and sizes", "layout.reset", open, false, () ->
                 set(() -> HudConfig.get().resetLayout()));
         Ui.text(fontRendererObj, "The HUD stays visible behind this window while you change settings.",
-                x, y + 96, Ui.fade(Theme.muted(), open), false);
+                x, y + 92, Ui.fade(Theme.muted(), open), false);
     }
 
     private void drawAppearance(int x, int y, int w, HudConfig cfg, float open) {
         Ui.text(fontRendererObj, "Theme", x, y, Ui.fade(Theme.text(), open), false);
         int chipW = (w - 8) / 3;
-        int chipH = 22;
+        int chipH = 24;
         for (int i = 0; i < Theme.NAMES.length; i++) {
             int chx = x + (i % 3) * (chipW + 4);
             int chy = y + 16 + (i / 3) * (chipH + 6);
@@ -309,11 +323,11 @@ public final class VoltexGui extends GuiScreen {
             if (selected) {
                 Ui.outline(chx, chy, chipW, chipH, Ui.fade(Theme.accent(), open));
             }
-            Ui.textCentered(fontRendererObj, Theme.NAMES[i], chx + chipW / 2, chy + 7,
+            Ui.textCentered(fontRendererObj, Theme.NAMES[i], chx + chipW / 2, chy + 8,
                     Ui.fade(0xFFFFFFFF, open), false);
             hits.add(new Hit(chx, chy, chipW, chipH, () -> set(() -> cfg.theme = index), null));
         }
-        int sy = y + 76;
+        int sy = y + 80;
         sliderRow(x, sy, w, "opacity", "Glass opacity", cfg.opacity + "%",
                 fraction(cfg.opacity, HudConfig.OPACITY_MIN, HudConfig.OPACITY_MAX),
                 f -> set(() -> cfg.opacity = Math.round(lerp(HudConfig.OPACITY_MIN, HudConfig.OPACITY_MAX, f))), open);
@@ -325,28 +339,30 @@ public final class VoltexGui extends GuiScreen {
                 () -> set(() -> cfg.background = !cfg.background), open);
         toggleRow(x, ty + ROW, w, "shadow", "Text shadow", cfg.shadow,
                 () -> set(() -> cfg.shadow = !cfg.shadow), open);
+        toggleRow(x, ty + ROW * 2, w, "menus", "Voltex title and pause menus", cfg.customMenus,
+                () -> set(() -> cfg.customMenus = !cfg.customMenus), open);
     }
 
     /** Graphics and motion. Lower quality and solid panels cost fewer draw calls. */
-    private void drawMotion(int x, int y, int w, HudConfig cfg, float open) {
+    private void drawPerformance(int x, int y, int w, HudConfig cfg, float open) {
         String[] qualityNames = {"Low", "Balanced", "High"};
-        Ui.text(fontRendererObj, "Graphics quality", x + 4, y, Ui.fade(Theme.text(), open), false);
+        Ui.text(fontRendererObj, "Graphics quality", x, y, Ui.fade(Theme.text(), open), false);
         int qw = (w - 8) / 3;
         for (int i = 0; i < qualityNames.length; i++) {
             int qx = x + i * (qw + 4);
             boolean selected = cfg.quality == i;
             final int index = i;
-            float hv = Ui.animate("hover.quality" + i, hover(qx, y + 14, qw, 20) ? 1f : 0f);
-            Ui.surface(qx, y + 14, qw, 20, Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.06f + 0.08f * hv),
+            float hv = Ui.animate("hover.quality" + i, hover(qx, y + 14, qw, 22) ? 1f : 0f);
+            Ui.surface(qx, y + 14, qw, 22, Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.06f + 0.08f * hv),
                     selected ? 1f : 0.7f, open);
             if (selected) {
-                Ui.outline(qx, y + 14, qw, 20, Ui.fade(Theme.accent(), open));
+                Ui.outline(qx, y + 14, qw, 22, Ui.fade(Theme.accent(), open));
             }
-            Ui.textCentered(fontRendererObj, qualityNames[i], qx + qw / 2, y + 20,
+            Ui.textCentered(fontRendererObj, qualityNames[i], qx + qw / 2, y + 21,
                     Ui.fade(selected ? Theme.text() : Theme.muted(), open), false);
-            hits.add(new Hit(qx, y + 14, qw, 20, () -> set(() -> cfg.quality = index), null));
+            hits.add(new Hit(qx, y + 14, qw, 22, () -> set(() -> cfg.quality = index), null));
         }
-        int ry = y + 40;
+        int ry = y + 44;
         toggleRow(x, ry, w, "solid", "Solid panels (no glass)", cfg.solid,
                 () -> set(() -> cfg.solid = !cfg.solid), open);
         toggleRow(x, ry + ROW, w, "anim", "Animations", cfg.animations,
@@ -363,21 +379,19 @@ public final class VoltexGui extends GuiScreen {
 
     /** Three save slots. Each keeps the whole HUD setup: layout, sizes, modules, shortcuts and look. */
     private void drawPresets(int x, int y, int w, float open) {
-        Ui.text(fontRendererObj, "Save the whole setup to a slot, then load it any time.", x, y,
-                Ui.fade(Theme.muted(), open), false);
         for (int slot = 1; slot <= HudConfig.PRESET_SLOTS; slot++) {
-            int ry = y + 22 + (slot - 1) * 36;
-            Ui.surface(x, ry, w, 30, Theme.panel(), 0.85f, open);
+            int ry = y + (slot - 1) * 40;
+            Ui.surface(x, ry, w, 32, Theme.panel(), 0.85f, open);
             boolean saved = HudConfig.slotFile(slot).isFile();
-            Ui.text(fontRendererObj, "Slot " + slot, x + 10, ry + 11, Ui.fade(Theme.text(), open), false);
-            Ui.text(fontRendererObj, saved ? "saved" : "empty", x + 70, ry + 11,
+            Ui.text(fontRendererObj, "Slot " + slot, x + 10, ry + 12, Ui.fade(Theme.text(), open), false);
+            Ui.text(fontRendererObj, saved ? "saved" : "empty", x + 70, ry + 12,
                     Ui.fade(saved ? Theme.accent() : Theme.muted(), open), false);
             final int index = slot;
-            button(x + w - 160, ry + 5, 72, 20, "Save", "preset.save" + slot, open, false, () -> savePreset(index));
-            button(x + w - 82, ry + 5, 72, 20, "Load", "preset.load" + slot, open, false, () -> loadPreset(index));
+            button(x + w - 160, ry + 6, 72, 20, "Save", "preset.save" + slot, open, false, () -> savePreset(index));
+            button(x + w - 82, ry + 6, 72, 20, "Load", "preset.load" + slot, open, false, () -> loadPreset(index));
         }
         if (!presetNote.isEmpty()) {
-            Ui.text(fontRendererObj, presetNote, x, y + 22 + HudConfig.PRESET_SLOTS * 36 + 4,
+            Ui.text(fontRendererObj, presetNote, x, y + HudConfig.PRESET_SLOTS * 40 + 6,
                     Ui.fade(Theme.accent(), open), false);
         }
     }
@@ -430,8 +444,8 @@ public final class VoltexGui extends GuiScreen {
                         Runnable press) {
         float hv = Ui.animate("hover." + id, hover(x, y, w, h) ? 1f : 0f);
         int tint = primary
-                ? Ui.mix(Theme.accent(), 0xFFFFFFFF, 0.12f * hv)
-                : Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.08f + 0.12f * hv);
+                ? Ui.mix(Theme.accent(), 0xFFFFFFFF, 0.1f * hv)
+                : Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.08f + 0.1f * hv);
         Ui.surface(x, y, w, h, tint, 0.95f, open);
         Ui.textCentered(fontRendererObj, label, x + w / 2, y + (h - 8) / 2,
                 Ui.fade(primary ? Theme.panel() : Theme.text(), open), false);

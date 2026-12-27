@@ -49,6 +49,8 @@ public final class HudConfig {
     public boolean fpsLabel = true;
     /** Colour the FPS number by value: green, yellow, red. */
     public boolean fpsColor = true;
+    /** Replace the vanilla title and pause screens with the Voltex ones. */
+    public boolean customMenus = true;
 
     private HudConfig() {
         resetLayout();
@@ -139,6 +141,7 @@ public final class HudConfig {
         solid = bool(props, "solid", solid);
         fpsLabel = bool(props, "fps.label", fpsLabel);
         fpsColor = bool(props, "fps.color", fpsColor);
+        customMenus = bool(props, "menus", customMenus);
     }
 
     private Properties toProperties() {
@@ -163,6 +166,7 @@ public final class HudConfig {
         props.setProperty("solid", Boolean.toString(solid));
         props.setProperty("fps.label", Boolean.toString(fpsLabel));
         props.setProperty("fps.color", Boolean.toString(fpsColor));
+        props.setProperty("menus", Boolean.toString(customMenus));
         return props;
     }
 
