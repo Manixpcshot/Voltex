@@ -5,6 +5,7 @@ import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 
+import net.minecraft.client.renderer.GlStateManager;
 import org.lwjgl.opengl.GL11;
 
 import java.util.HashMap;
@@ -22,6 +23,7 @@ final class Ui {
     static final int QUALITY_HIGH = 2;
 
     private static final Map<String, Float> VALUES = new HashMap<String, Float>();
+    private static final Map<String, Long> STARTS = new HashMap<String, Long>();
     private static long last = System.nanoTime();
     private static float dt = 0f;
 
@@ -226,5 +228,82 @@ final class Ui {
         outline(x, y, size, size, fade(0x44FFFFFF, open));
         textCentered(Minecraft.getMinecraft().fontRendererObj, "V", x + size / 2,
                 y + (size - 8) / 2, fade(0xFFFFFFFF, open), false);
+    }
+
+    /**
+     * Time-based reveal from 0 to 1 with an ease-out curve, so a screen opens in
+     * about durationMs with a soft deceleration. Call restart(key) when it opens.
+     */
+    static float reveal(String key, long durationMs) {
+        Long start = STARTS.get(key);
+        if (start == null) {
+            start = System.currentTimeMillis();
+            STARTS.put(key, start);
+        }
+        float t = Math.min(1f, (System.currentTimeMillis() - start) / (float) durationMs);
+        float inv = 1f - t;
+        return 1f - inv * inv * inv;
+    }
+
+    static void restart(String key) {
+        STARTS.remove(key);
+    }
+
+    /** Horizontal gradient, left to right. */
+    static void hgradient(int x, int y, int w, int h, int left, int right) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        int cap = quality() == QUALITY_HIGH ? 36 : quality() == QUALITY_BALANCED ? 8 : 1;
+        int bands = Math.min(w, cap);
+        for (int b = 0; b < bands; b++) {
+            int x0 = x + b * w / bands;
+            int x1 = x + (b + 1) * w / bands;
+            if (x1 > x0) {
+                rect(x0, y, x1 - x0, h, mix(left, right, b / (float) Math.max(1, bands - 1)));
+            }
+        }
+    }
+
+    /** Soft halo around a panel: a few faint layers that fade out. Skipped on Low quality. */
+    static void halo(int x, int y, int w, int h, int color, float open) {
+        if (quality() == QUALITY_LOW || open <= 0f) {
+            return;
+        }
+        int layers = quality() == QUALITY_HIGH ? 5 : 2;
+        for (int i = layers; i >= 1; i--) {
+            float a = (layers + 1 - i) * 0.012f * open;
+            rect(x - i * 3, y - i * 3, w + i * 6, h + i * 6, fade(color, a));
+        }
+    }
+
+    /** Text at a larger size. Scales the matrix, so the font is drawn sharp. */
+    static void title(FontRenderer font, String s, int x, int y, int color, float scale) {
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(x, y, 0f);
+        GlStateManager.scale(scale, scale, 1f);
+        font.drawStringWithShadow(s, 0, 0, color);
+        GlStateManager.popMatrix();
+    }
+
+    /** Text with a colour that runs from `from` to `to` across its letters. */
+    static void gradientText(FontRenderer font, String s, int x, int y, int from, int to, float scale) {
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(x, y, 0f);
+        GlStateManager.scale(scale, scale, 1f);
+        int cx = 0;
+        for (int i = 0; i < s.length(); i++) {
+            String ch = String.valueOf(s.charAt(i));
+            float k = s.length() <= 1 ? 0f : i / (float) (s.length() - 1);
+            font.drawStringWithShadow(ch, cx, 0, mix(from, to, k));
+            cx += font.getCharWidth(s.charAt(i));
+        }
+        GlStateManager.popMatrix();
+    }
+
+    /** A slow 0..1 pulse, for glows that breathe. */
+    static float pulse(long periodMs) {
+        double phase = (System.currentTimeMillis() % periodMs) / (double) periodMs;
+        return (float) (0.5 + 0.5 * Math.sin(phase * Math.PI * 2));
     }
 }

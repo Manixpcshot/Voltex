@@ -92,7 +92,7 @@ public final class VoltexGui extends GuiScreen {
     public VoltexGui(GuiScreen parent) {
         this.parent = parent;
         // Start closed so the window slides and fades in.
-        Ui.set("menu.open", 0f);
+        Ui.restart("menu.open");
     }
 
     @Override
@@ -107,7 +107,7 @@ public final class VoltexGui extends GuiScreen {
         Ui.beginFrame();
         HudConfig cfg = HudConfig.get();
         int accent = Theme.accent();
-        float open = Ui.animate("menu.open", 1f);
+        float open = Ui.reveal("menu.open", 280);
         hits.clear();
 
         int pw = Math.min(PANEL_W, width - 20);
@@ -116,8 +116,9 @@ public final class VoltexGui extends GuiScreen {
         int py = (height - ph) / 2 + Math.round((1f - open) * 14f);
 
         Ui.gradient(0, 0, width, height, Ui.fade(0x66000000, open), Ui.fade(0x99000000, open));
+        Ui.halo(px, py, pw, ph, accent, open);
         Ui.glass(px, py, pw, ph, Theme.panel(), 0.94f, open);
-        Ui.rect(px, py, pw, 2, Ui.fade(accent, open));
+        Ui.hgradient(px, py, pw, 2, Ui.fade(accent, open), Ui.fade(Theme.secondary(), open));
 
         drawSidebar(px, py, ph, cfg, open);
 
@@ -163,13 +164,14 @@ public final class VoltexGui extends GuiScreen {
         Ui.rect(px + SIDE_W, py + 14, 1, ph - 28, Ui.fade(0x1AFFFFFF, open));
 
         Ui.brandMark(px + PAD, py + 16, 26, accent, open);
-        Ui.text(fontRendererObj, "VOLTEX", px + PAD + 34, py + 16, Ui.fade(Theme.text(), open), cfg.shadow);
+        Ui.gradientText(fontRendererObj, "VOLTEX", px + PAD + 34, py + 15,
+                Ui.fade(Theme.text(), open), Ui.fade(Theme.secondary(), open), 1.1f);
         Ui.text(fontRendererObj, "HUD suite v" + VoltexHudMod.VERSION, px + PAD + 34, py + 28,
                 Ui.fade(Theme.muted(), open), false);
 
         // One indicator slides between the sections, so the selection feels connected.
         float indicatorY = Ui.animate("nav.y", NAV_Y + tab * (NAV_H + NAV_GAP));
-        Ui.rect(px + 8, Math.round(py + indicatorY), 3, NAV_H, Ui.fade(accent, open));
+        Ui.gradient(px + 8, Math.round(py + indicatorY), 3, NAV_H, Ui.fade(Theme.secondary(), open), Ui.fade(accent, open));
         for (int i = 0; i < TABS.length; i++) {
             int ny = py + NAV_Y + i * (NAV_H + NAV_GAP);
             int nx = px + 8;
@@ -190,8 +192,8 @@ public final class VoltexGui extends GuiScreen {
 
     /** Section title, its hint, and the module search box on the module tab. */
     private void drawHeader(int cx, int py, int cw, float open) {
-        Ui.text(fontRendererObj, TABS[tab], cx, py + 16, Ui.fade(Theme.text(), open), false);
-        Ui.text(fontRendererObj, TAB_HINTS[tab], cx, py + 30, Ui.fade(Theme.muted(), open), false);
+        Ui.title(fontRendererObj, TABS[tab], cx, py + 14, Ui.fade(Theme.text(), open), 1.25f);
+        Ui.text(fontRendererObj, TAB_HINTS[tab], cx, py + 33, Ui.fade(Theme.muted(), open), false);
         if (tab != 0) {
             return;
         }
@@ -274,7 +276,8 @@ public final class VoltexGui extends GuiScreen {
         float onV = Ui.animate("cardon." + idx, on ? 1f : 0f);
         int tint = Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.03f + 0.05f * hv);
         Ui.surface(x, y, w, CARD_H, tint, 0.92f, open);
-        Ui.rect(x, y + 8, 3, CARD_H - 16, Ui.fade(Ui.mix(Theme.muted(), Theme.accent(), onV), open));
+        Ui.gradient(x, y + 8, 3, CARD_H - 16, Ui.fade(Ui.mix(Theme.muted(), Theme.secondary(), onV), open),
+                Ui.fade(Ui.mix(Theme.muted(), Theme.accent(), onV), open));
         Ui.text(fontRendererObj, element.label(), x + 12, y + 7, Ui.fade(Theme.text(), open), false);
         Ui.text(fontRendererObj, element.description(), x + 12, y + 23, Ui.fade(Theme.muted(), open), false);
 
@@ -435,7 +438,7 @@ public final class VoltexGui extends GuiScreen {
         float shown = Ui.animate("slider." + id, Math.max(0f, Math.min(1f, fraction)));
         int barY = y + 16;
         Ui.rect(x, barY, w, 4, Ui.fade(Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.22f), open));
-        Ui.rect(x, barY, Math.round(w * shown), 4, Ui.fade(Theme.accent(), open));
+        Ui.hgradient(x, barY, Math.round(w * shown), 4, Ui.fade(Theme.accent(), open), Ui.fade(Theme.secondary(), open));
         Ui.rect(x + Math.round(w * shown) - 4, barY - 4, 8, 12, Ui.fade(0xFFFFFFFF, open));
         hits.add(new Hit(x, barY - 6, w, 16, null, slider));
     }
@@ -446,7 +449,12 @@ public final class VoltexGui extends GuiScreen {
         int tint = primary
                 ? Ui.mix(Theme.accent(), 0xFFFFFFFF, 0.1f * hv)
                 : Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.08f + 0.1f * hv);
-        Ui.surface(x, y, w, h, tint, 0.95f, open);
+        if (primary) {
+            Ui.hgradient(x, y, w, h, Ui.fade(Ui.mix(Theme.accent(), 0xFFFFFFFF, 0.1f * hv), open),
+                    Ui.fade(Ui.mix(Theme.secondary(), 0xFFFFFFFF, 0.1f * hv), open));
+        } else {
+            Ui.surface(x, y, w, h, tint, 0.95f, open);
+        }
         Ui.textCentered(fontRendererObj, label, x + w / 2, y + (h - 8) / 2,
                 Ui.fade(primary ? Theme.panel() : Theme.text(), open), false);
         hits.add(new Hit(x, y, w, h, press, null));

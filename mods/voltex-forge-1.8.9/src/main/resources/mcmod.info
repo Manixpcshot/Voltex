@@ -3,7 +3,7 @@
     "modid": "voltexhud",
     "name": "Voltex HUD",
     "description": "HUD for Minecraft 1.8.9: FPS, CPS, WASD, ping, coordinates, speed, clock, armor, potion effects, compass, server and world time. Right Shift opens the menu. Ships with Voltex Launcher.",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "mcversion": "1.8.9",
     "authorList": ["Voltex"],
     "credits": "Voltex Launcher. Unofficial; not affiliated with Mojang or Microsoft.",
