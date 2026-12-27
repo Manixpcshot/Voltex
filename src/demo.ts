@@ -459,6 +459,24 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
       }
       return profile as unknown as T;
     }
+    case "install_voltex_hud": {
+      const profile = demoProfiles.profiles.find((p) => p.id === args?.profileId);
+      if (!profile) throw new Error("profile does not exist");
+      profile.mods = profile.mods.filter((m) => m.provider !== "voltex");
+      profile.mods.push({
+        provider: "voltex",
+        projectId: "voltex-hud",
+        title: "Voltex HUD",
+        versionName: "latest",
+        fileName: `voltex-hud-${profile.loader}-${profile.gameVersion}.jar`,
+        dependency: false,
+      });
+      return profile as unknown as T;
+    }
+    case "voltex_hud_available":
+      return (["forge:1.8.9", "fabric:1.21.4", "fabric:1.20.1"].includes(
+        `${String(args?.loader)}:${String(args?.gameVersion)}`,
+      )) as unknown as T;
     default:
       throw new Error(`[preview] command "${command}" is not available in the browser preview`);
   }

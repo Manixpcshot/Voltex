@@ -32,6 +32,8 @@ pub fn run() {
             mods::search_mods,
             mods::install_mod,
             mods::remove_mod,
+            mods::install_voltex_hud,
+            mods::voltex_hud_available,
             mods::list_profiles,
             mods::create_profile,
             mods::delete_profile,
