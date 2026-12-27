@@ -1,18 +1,26 @@
 package app.voltex.hud;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.ScaledResolution;
+
+import org.lwjgl.opengl.GL11;
 
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Drawing helpers, liquid-glass surfaces and a small animation system.
+ * Drawing helpers, glass surfaces and a small animation system.
  * Glass is built from layered translucent bands: a soft shadow, a body that is
- * lighter at the top, a sheen over the upper third, and a bright rim that is
- * strongest on the top edge, the way light catches the edge of real glass.
+ * lighter at the top, a sheen over the upper third, and a bright top rim.
+ * The graphics quality setting decides how many of those layers are drawn.
  */
 final class Ui {
+    static final int QUALITY_LOW = 0;
+    static final int QUALITY_BALANCED = 1;
+    static final int QUALITY_HIGH = 2;
+
     private static final Map<String, Float> VALUES = new HashMap<String, Float>();
     private static long last = System.nanoTime();
     private static float dt = 0f;
@@ -29,6 +37,11 @@ final class Ui {
 
     static void set(String key, float value) {
         VALUES.put(key, value);
+    }
+
+    static float value(String key, float fallback) {
+        Float current = VALUES.get(key);
+        return current == null ? fallback : current;
     }
 
     /** Moves the value for key toward target; returns the new value. */
@@ -78,12 +91,18 @@ final class Ui {
         rect(x + 2 + Math.round(on * 14f), y + 2, 8, 8, knobColor);
     }
 
-    /** Vertical colour ramp, drawn as bands so it needs no custom GL code. */
+    /** Current quality level from the config. */
+    static int quality() {
+        return HudConfig.get().quality;
+    }
+
+    /** Vertical colour ramp. Fewer bands at lower quality. */
     static void gradient(int x, int y, int w, int h, int top, int bottom) {
         if (w <= 0 || h <= 0) {
             return;
         }
-        int bands = Math.min(h, 36);
+        int cap = quality() == QUALITY_HIGH ? 36 : quality() == QUALITY_BALANCED ? 8 : 1;
+        int bands = Math.min(h, cap);
         for (int b = 0; b < bands; b++) {
             int y0 = y + b * h / bands;
             int y1 = y + (b + 1) * h / bands;
@@ -95,13 +114,15 @@ final class Ui {
 
     /** Glass with a soft drop shadow. Use for floating windows and HUD widgets. */
     static void glass(int x, int y, int w, int h, int tint, float alpha, float open) {
-        for (int i = 3; i >= 1; i--) {
-            rect(x - i, y - i + 2, w + i * 2, h + i * 2, fade(0x26000000, open));
+        if (quality() == QUALITY_HIGH) {
+            for (int i = 3; i >= 1; i--) {
+                rect(x - i, y - i + 2, w + i * 2, h + i * 2, fade(0x26000000, open));
+            }
         }
         surface(x, y, w, h, tint, alpha, open);
     }
 
-    /** Glass without a shadow. Use for cards and rows that sit inside a window. */
+    /** Glass without a shadow. Use for cards and rows. Solid panels skip the layers entirely. */
     static void surface(int x, int y, int w, int h, int tint, float alpha, float open) {
         if (w <= 2 || h <= 2) {
             return;
@@ -110,14 +131,44 @@ final class Ui {
         if (a <= 0f) {
             return;
         }
+        if (HudConfig.get().solid) {
+            rect(x, y, w, h, fade(tint, a));
+            return;
+        }
         int top = fade(mix(tint, 0xFFFFFFFF, 0.14f), a * 0.92f);
         int bottom = fade(mix(tint, 0xFF000000, 0.20f), a * 0.96f);
         gradient(x, y, w, h, top, bottom);
-        rect(x + 1, y + 1, w - 2, h / 3, fade(0x14FFFFFF, open));
+        if (quality() != QUALITY_LOW) {
+            rect(x + 1, y + 1, w - 2, h / 3, fade(0x14FFFFFF, open));
+        }
         rect(x, y, w, 1, fade(0x9AFFFFFF, open));
         rect(x, y + h - 1, w, 1, fade(0x33000000, open));
         rect(x, y, 1, h, fade(0x38FFFFFF, open));
         rect(x + w - 1, y, 1, h, fade(0x38FFFFFF, open));
+    }
+
+    /** Scrollbar: a thin track and a thumb sized to the visible part of the content. */
+    static void scrollbar(int x, int y, int h, int viewH, int contentH, float offset, int color, float open) {
+        if (contentH <= viewH || viewH <= 0) {
+            return;
+        }
+        rect(x, y, 3, h, fade(0x22FFFFFF, open));
+        int thumb = Math.max(20, h * viewH / contentH);
+        float progress = offset / (float) (contentH - viewH);
+        int thumbY = y + Math.round((h - thumb) * Math.max(0f, Math.min(1f, progress)));
+        rect(x, thumbY, 3, thumb, fade(color, open));
+    }
+
+    /** Limits drawing to a rectangle (scaled GUI units). Pair with clipEnd(). */
+    static void clipBegin(int x, int y, int w, int h) {
+        Minecraft mc = Minecraft.getMinecraft();
+        int sf = new ScaledResolution(mc).getScaleFactor();
+        GL11.glEnable(GL11.GL_SCISSOR_TEST);
+        GL11.glScissor(x * sf, mc.displayHeight - (y + h) * sf, w * sf, h * sf);
+    }
+
+    static void clipEnd() {
+        GL11.glDisable(GL11.GL_SCISSOR_TEST);
     }
 
     /** Multiplies the colour's alpha by a (0..1). Keeps at least alpha 4, or the font would draw opaque. */

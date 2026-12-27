@@ -15,7 +15,7 @@ import java.util.Locale;
  * from the Voltex button on the main menu.
  */
 public final class VoltexGui extends GuiScreen {
-    private static final String[] TABS = {"Modules", "Layout", "Appearance", "Motion", "Presets"};
+    private static final String[] TABS = {"Modules", "Layout", "Appearance", "Performance", "Presets"};
     private static final int PANEL_W = 580;
     private static final int PANEL_H = 330;
     private static final int TABS_Y = 44;
@@ -36,10 +36,13 @@ public final class VoltexGui extends GuiScreen {
     private int tab;
     private int mouseX;
     private int mouseY;
-    /** First visible row of the module grid; the wheel moves it. */
-    private int scrollRow;
+    /** Target scroll offset of the module grid in pixels. The wheel moves it; drawing eases toward it. */
+    private int scrollTarget;
     /** True when the module grid is longer than the window and can scroll. */
     private boolean scrollable;
+    /** Visible vertical band of the module grid; clicks outside it are ignored. */
+    private int bodyTop;
+    private int bodyBottom;
     /** Module search text, typed while the search box has focus. */
     private String search = "";
     private boolean searchFocused;
@@ -59,6 +62,8 @@ public final class VoltexGui extends GuiScreen {
         final int h;
         final Runnable press;
         final Slider slider;
+        /** True for hits inside the scrolling grid: they only count inside the visible band. */
+        boolean clipped;
 
         Hit(int x, int y, int w, int h, Runnable press, Slider slider) {
             this.x = x;
@@ -216,18 +221,32 @@ public final class VoltexGui extends GuiScreen {
         int colW = (w - CARD_GAP) / 2;
         int rowH = CARD_H + CARD_GAP;
         int rows = (shown.size() + 1) / 2;
-        int visibleRows = Math.max(1, (availH + CARD_GAP) / rowH);
-        scrollRow = Math.max(0, Math.min(scrollRow, rows - visibleRows));
-        scrollable = rows > visibleRows;
-        for (int r = scrollRow; r < Math.min(rows, scrollRow + visibleRows); r++) {
+        int contentH = rows * rowH - CARD_GAP;
+        int maxScroll = Math.max(0, contentH - availH);
+        scrollTarget = Math.max(0, Math.min(scrollTarget, maxScroll));
+        scrollable = maxScroll > 0;
+        // Ease toward the target so the wheel moves the grid smoothly.
+        float offset = Ui.animate("scroll.modules", scrollTarget);
+        // Cards are cut at the grid edges by a scissor, so they slide in and out smoothly.
+        bodyTop = y;
+        bodyBottom = y + availH;
+        Ui.clipBegin(x - 2, y, w + 6, availH);
+        for (int r = 0; r < rows; r++) {
+            int cy = y + r * rowH - Math.round(offset);
+            if (cy + CARD_H <= y || cy >= y + availH) {
+                continue;
+            }
             for (int c = 0; c < 2; c++) {
                 int slot = r * 2 + c;
                 if (slot >= shown.size()) {
                     break;
                 }
-                moduleCard(x + c * (colW + CARD_GAP), y + (r - scrollRow) * rowH, colW,
-                        shown.get(slot), cfg, open);
+                moduleCard(x + c * (colW + CARD_GAP), cy, colW, shown.get(slot), cfg, open);
             }
+        }
+        Ui.clipEnd();
+        if (scrollable) {
+            Ui.scrollbar(x + w - 3, y, availH, availH, contentH, offset, Theme.accent(), open);
         }
     }
 
@@ -256,8 +275,12 @@ public final class VoltexGui extends GuiScreen {
                 Ui.fade(0xFFFFFFFF, open));
 
         // Added in this order so the chip wins over the card underneath it.
-        hits.add(new Hit(x, y, w, CARD_H, () -> set(() -> cfg.visible[idx] = !cfg.visible[idx]), null));
-        hits.add(new Hit(chipX, chipY, CHIP_W, 16, () -> listening = binding ? -1 : idx, null));
+        Hit card = new Hit(x, y, w, CARD_H, () -> set(() -> cfg.visible[idx] = !cfg.visible[idx]), null);
+        Hit chip = new Hit(chipX, chipY, CHIP_W, 16, () -> listening = binding ? -1 : idx, null);
+        card.clipped = true;
+        chip.clipped = true;
+        hits.add(card);
+        hits.add(chip);
     }
 
     private void drawLayout(int x, int y, int w, float open) {
@@ -304,12 +327,38 @@ public final class VoltexGui extends GuiScreen {
                 () -> set(() -> cfg.shadow = !cfg.shadow), open);
     }
 
+    /** Graphics and motion. Lower quality and solid panels cost fewer draw calls. */
     private void drawMotion(int x, int y, int w, HudConfig cfg, float open) {
-        toggleRow(x, y, w, "anim", "Animations", cfg.animations,
+        String[] qualityNames = {"Low", "Balanced", "High"};
+        Ui.text(fontRendererObj, "Graphics quality", x + 4, y, Ui.fade(Theme.text(), open), false);
+        int qw = (w - 8) / 3;
+        for (int i = 0; i < qualityNames.length; i++) {
+            int qx = x + i * (qw + 4);
+            boolean selected = cfg.quality == i;
+            final int index = i;
+            float hv = Ui.animate("hover.quality" + i, hover(qx, y + 14, qw, 20) ? 1f : 0f);
+            Ui.surface(qx, y + 14, qw, 20, Ui.mix(Theme.panel(), 0xFFFFFFFF, 0.06f + 0.08f * hv),
+                    selected ? 1f : 0.7f, open);
+            if (selected) {
+                Ui.outline(qx, y + 14, qw, 20, Ui.fade(Theme.accent(), open));
+            }
+            Ui.textCentered(fontRendererObj, qualityNames[i], qx + qw / 2, y + 20,
+                    Ui.fade(selected ? Theme.text() : Theme.muted(), open), false);
+            hits.add(new Hit(qx, y + 14, qw, 20, () -> set(() -> cfg.quality = index), null));
+        }
+        int ry = y + 40;
+        toggleRow(x, ry, w, "solid", "Solid panels (no glass)", cfg.solid,
+                () -> set(() -> cfg.solid = !cfg.solid), open);
+        toggleRow(x, ry + ROW, w, "anim", "Animations", cfg.animations,
                 () -> set(() -> cfg.animations = !cfg.animations), open);
-        sliderRow(x, y + ROW + 10, w, "speed", "Animation speed", String.valueOf(cfg.animSpeed),
+        sliderRow(x, ry + ROW * 2 + 10, w, "speed", "Animation speed", String.valueOf(cfg.animSpeed),
                 fraction(cfg.animSpeed, HudConfig.SPEED_MIN, HudConfig.SPEED_MAX),
                 f -> set(() -> cfg.animSpeed = Math.round(lerp(HudConfig.SPEED_MIN, HudConfig.SPEED_MAX, f))), open);
+        int fy = ry + ROW * 2 + 50;
+        toggleRow(x, fy, w, "fpslabel", "FPS counter shows the word FPS", cfg.fpsLabel,
+                () -> set(() -> cfg.fpsLabel = !cfg.fpsLabel), open);
+        toggleRow(x, fy + ROW, w, "fpscolor", "Colour FPS by value", cfg.fpsColor,
+                () -> set(() -> cfg.fpsColor = !cfg.fpsColor), open);
     }
 
     /** Three save slots. Each keeps the whole HUD setup: layout, sizes, modules, shortcuts and look. */
@@ -419,6 +468,9 @@ public final class VoltexGui extends GuiScreen {
             if (!hit.contains(mx, my)) {
                 continue;
             }
+            if (hit.clipped && (my < bodyTop || my >= bodyBottom)) {
+                continue;
+            }
             if (hit.slider != null) {
                 dragging = hit;
                 applySlider(hit, mx);
@@ -437,7 +489,7 @@ public final class VoltexGui extends GuiScreen {
         super.handleMouseInput();
         int wheel = Mouse.getEventDWheel();
         if (wheel != 0 && tab == 0) {
-            scrollRow = Math.max(0, scrollRow - Integer.signum(wheel));
+            scrollTarget -= Integer.signum(wheel) * 36;
         }
     }
 
